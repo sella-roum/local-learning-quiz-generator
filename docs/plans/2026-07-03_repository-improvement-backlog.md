@@ -413,7 +413,7 @@ PR 3ではサーバーAPI方式を採用する。
 - `/api/fetch-url` の上流取得先はJina Readerに固定する。
 - `/api/fetch-url` は対象URLをアプリサーバーから直接fetchしない。
 - Jina Reader経由であっても、localhost/private IP/link-localに該当するURLはアプリ側で拒否する。
-- Jina Reader側の安全対策には依存しない。
+- Jina Reader側の安全対策には完全依存しない。
 - `validateTargetUrl(rawUrl: string)` でURL validationを行う。
 - `validateTargetUrl()` は正規化済みの対象URL文字列を返す。
 - `validateTargetUrl()` は不正URLの場合にtyped errorをthrowする。
@@ -428,8 +428,11 @@ PR 3ではサーバーAPI方式を採用する。
 - 確認したJina Reader URLフォーマットは `buildJinaReaderUrl()` の単体テストに明記する。
 - `buildJinaReaderUrl()` のテストには、通常URL、日本語URL、query付きURL、すでにJina Reader URLの入力拒否を含める。
 - クライアントはJina Readerを直接呼ばない。
-- DNS解決は対象URL本文取得のためではなく、SSRF緩和のvalidation目的でのみ行う。
+- DNS解決ベースのprivate IPチェックは、Node.js runtimeで安定実装でき、timeout制御を含めてもUX劣化が小さい場合に実施する。
+- DNS解決を行う場合も、対象URL本文取得のためではなく、SSRF緩和のvalidation目的でのみ行う。
 - DNS解決で得たIPに対してHTTP fetchしてはならない。
+- DNS解決による遅延・timeout・実装複雑性が大きい場合は、PR 3ではhostname/IP literalベースの拒否に留める。
+- DNS解決を省略する場合も、Jina Reader側の安全対策に完全依存しているとは扱わず、READMEとPR本文に残リスクを明記する。
 - 本文取得はJina Reader経由に限定する。
 - `docs/architecture.md` のAPI route一覧を実装と一致させる。
 
@@ -449,6 +452,7 @@ PR 3ではサーバーAPI方式を採用する。
 - 二重prefixを作らないテストがある。
 - Jina Reader URLが入力された場合に拒否するテストがある。
 - 通常URL、日本語URL、query付きURLのJina Reader URL生成テストがある。
+- DNS解決を省略する場合、READMEとPR本文に残リスクが明記されている。
 
 ---
 
@@ -745,22 +749,22 @@ PR 5で正式に `{ data, meta }` 形式へ移行する。
 - `fc00::/7`
 - `fe80::/10`
 
-DNS解決後のIPがprivate/loopback/link-localの場合も拒否する。
+DNS解決ベースのprivate IPチェックは、Node.js runtimeで安定実装でき、timeout制御を含めてもUX劣化が小さい場合に実施する。
 
-DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装できない場合は、PR 3では以下を必須にする。
+DNS解決ベースの厳密チェックをPR 3で実装しない場合は、以下を必須にする。
 
 - hostnameベースで `localhost` を拒否する。
 - IP literalのprivate/loopback/link-localを拒否する。
 - DNS解決ベースの厳密チェックを別TASKとして起票する。
 - READMEに「初期実装はhostname/IP literalベースのSSRF緩和であり、DNS rebinding等の厳密対策は別TASK」と明記する。
-- PR本文に「実装できなかった理由」「使用runtime」「代替として実装した拒否内容」「DNS rebinding等の残リスク」「後続TASK名」を明記する。
+- PR本文に「実装しない理由」「使用runtime」「代替として実装した拒否内容」「DNS rebinding等の残リスク」「後続TASK名」を明記する。
 
 ### 完了条件
 
 - `data:`、`file:`、`javascript:` が拒否される。
 - `localhost` とprivate IP literalが拒否される。
 - 不正URLで外部fetchしない。
-- DNS解決ベースチェックを省略した場合、PR本文に残リスクと後続TASKが明記されている。
+- DNS解決ベースチェックを省略した場合、READMEとPR本文に残リスクと後続TASKが明記されている。
 
 ---
 
@@ -776,6 +780,10 @@ DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装�
 - 対象URLの元レスポンスContent-Lengthは、アプリサーバーでは直接取得しない。
 - Jina ReaderレスポンスのContent-Lengthが取得できる場合、`Content-Length > 400_000` bytes なら本文取得前に `URL_CONTENT_TOO_LARGE` を返す。
 - Jina ReaderレスポンスのContent-Lengthが取得できない場合は、可能な限りstreamで読み取り、100,000文字を超えた時点で読み取りを中断し、`URL_CONTENT_TOO_LARGE` を返す。
+- streamで本文を読み取る場合、マルチバイト文字のchunk境界分断に対応する。
+- Node.js runtimeでは `StringDecoder` または `TextDecoder` のstream decodeを使う。
+- 単純な `chunk.toString()` による文字列結合は禁止する。
+- 文字数上限判定はdecode後の文字列長で行う。
 - runtime都合でstream中断が難しい場合は、PR本文に理由を明記し、取得後判定とする。
 - timeout時は `URL_FETCH_TIMEOUT` としてエラー表示する。
 - 取得失敗時は `URL_FETCH_FAILED` としてエラー表示する。
@@ -787,6 +795,8 @@ DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装�
 - 100,000文字超過時にsilent truncateされない。
 - Jina Readerレスポンスの `Content-Length > 400_000` bytes の場合、本文取得前に拒否される。
 - 対象URLの元レスポンスContent-Lengthを直接取得していない。
+- stream読み取りでマルチバイト文字が壊れない。
+- `chunk.toString()` による単純結合が使われていない。
 - stream中断を実装しない場合、PR本文に理由が明記されている。
 
 ---
@@ -826,6 +836,10 @@ React state反映前の競合により、まれに二重保存の余地がある
 - 回答保存処理を共通関数化する。
 - `useRef` で回答確定済みフラグを持つ。
 - 時間切れ・クリックのどちらから呼んでも1回しか保存しない。
+- 問題切り替え時に回答確定済みrefを必ず `false` へリセットする。
+- refリセットは `currentQuestion.id` または `currentQuestionIndex` の変更を契機に行う。
+- 第一候補は `useEffect` でのrefリセットとする。
+- 代替として、問題表示コンポーネントに `key={currentQuestion.id}` を付与して再マウントさせてもよい。
 - 保存失敗時は画面上にエラーを表示し、次の問題へ進ませない。
 - 保存失敗時は「再保存」ボタンを表示する。
 - 自動リトライは実装しない。
@@ -835,6 +849,8 @@ React state反映前の競合により、まれに二重保存の余地がある
 
 - 1問につきresultが1件だけ保存される。
 - 時間切れとクリックが同時発生しても二重保存しない。
+- 問題切り替え後に回答確定済みrefがリセットされる。
+- 2問目以降も回答できる。
 - 保存失敗時にユーザーが結果未保存のまま進まない。
 - 保存失敗時に手動再保存できる。
 
