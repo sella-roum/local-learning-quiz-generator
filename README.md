@@ -111,8 +111,8 @@ cp .env.example .env.local
 | `ACCESS_CONTROL_ALLOW_ORIGIN` | No | `http://localhost:3000` | Legacy CORS override (FRONTEND_URL takes precedence) |
 | `GEMINI_PRIMARY_MODEL` | No | `gemini-3.5-flash` | Primary Gemini model |
 | `GEMINI_FALLBACK_MODEL` | No | `gemini-3.1-flash-lite` | Fallback model (used when primary fails) |
-| `GEMINI_ENABLE_THINKING` | No | `true` | Enable thinking config (Gemini 3/2.5 series) |
-| `GEMINI_THINKING_BUDGET` | No | `24576` | Thinking budget (values below model minimum may be normalized) |
+| `GEMINI_ENABLE_THINKING` | No | `true` | Enable thinking config (Gemini 2.5 series; Gemini 3 series uses default behavior) |
+| `GEMINI_THINKING_BUDGET` | No | `24576` | Thinking budget for models that support it (Gemini 2.5 series; not applied to Gemini 3 series) |
 | `APP_ACCESS_TOKEN` | No | — | Optional access token for AI API route protection |
 
 #### APP_ACCESS_TOKEN (API Route Protection)
@@ -126,12 +126,15 @@ cp .env.example .env.local
 
 #### Thinking Configuration
 
-Gemini 3.5 Flash and other Gemini 3/2.5 series models support a "thinking" (reasoning) process that can improve response quality but may increase token usage and API costs. Key points:
+Gemini 2.5 series and Gemini 3 series models support a "thinking" (reasoning) process that can improve response quality but may increase token usage and API costs.
 
+Key points:
+
+- **Gemini 3 series** (e.g. `gemini-3.5-flash`): Uses the model's default thinking behavior. No explicit `thinkingBudget` is configured.
+- **Gemini 2.5 series**: Supports `thinkingBudget` when `GEMINI_ENABLE_THINKING=true`. Set `GEMINI_THINKING_BUDGET` to control the maximum thinking token budget.
 - `GEMINI_ENABLE_THINKING=true` (default): Enables thinking for supported models.
-- `GEMINI_THINKING_BUDGET`: Sets the maximum thinking token budget. The default is 24576 tokens. Values below the model minimum may be ignored or normalized by the server.
+- `GEMINI_THINKING_BUDGET` (default: `24576`): Applied only to models that support `thinkingBudget`, such as Gemini 2.5 series. Values below the model minimum may be ignored or normalized by the server.
 - **Cost impact**: Enabling thinking may increase API costs due to additional reasoning tokens. Monitor your Gemini API usage if costs are a concern.
-- **Default behavior**: Thinking is enabled by default for Gemini 3.5 Flash, relying on the model's built-in thinking capabilities.
 
 ### Commands
 

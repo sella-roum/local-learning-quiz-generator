@@ -143,3 +143,57 @@ describe("gemini-config env overrides", () => {
     expect(config.thinkingModelIds).toEqual([]);
   });
 });
+
+describe("isGemini3Model", () => {
+  it("returns true for gemini-3.5-flash", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.isGemini3Model("gemini-3.5-flash")).toBe(true);
+  });
+
+  it("returns true for gemini-3.1-flash-lite", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.isGemini3Model("gemini-3.1-flash-lite")).toBe(true);
+  });
+
+  it("returns false for gemini-2.5-flash", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.isGemini3Model("gemini-2.5-flash")).toBe(false);
+  });
+
+  it("returns false for gemini-1.5-flash", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.isGemini3Model("gemini-1.5-flash")).toBe(false);
+  });
+});
+
+describe("supportsThinkingBudget", () => {
+  it("returns false for gemini-3.5-flash", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.supportsThinkingBudget("gemini-3.5-flash")).toBe(false);
+  });
+
+  it("returns false for gemini-3.1-flash-lite", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.supportsThinkingBudget("gemini-3.1-flash-lite")).toBe(false);
+  });
+
+  it("returns true for gemini-2.5-flash", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.supportsThinkingBudget("gemini-2.5-flash")).toBe(true);
+  });
+
+  it("returns true for gemini-2.5-pro", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.supportsThinkingBudget("gemini-2.5-pro")).toBe(true);
+  });
+
+  it("returns false for non-thinking models like gemini-1.5-flash", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.supportsThinkingBudget("gemini-1.5-flash")).toBe(false);
+  });
+
+  it("returns false for gemini-3-pro-preview (Gemini 3, no thinkingBudget)", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.supportsThinkingBudget("gemini-3-pro-preview")).toBe(false);
+  });
+});

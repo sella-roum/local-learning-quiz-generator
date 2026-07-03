@@ -406,7 +406,9 @@ describe("generateGeminiJson", () => {
   });
 
   describe("thinking config", () => {
-    it("includes thinkingConfig for models that support thinking", async () => {
+    it("does not include thinkingConfig for Gemini 3 series (default model)", async () => {
+      // Default models are gemini-3.5-flash (primary) and gemini-3.1-flash-lite (fallback)
+      // Both are Gemini 3 series — no thinkingBudget should be sent
       mockGenerateContent.mockResolvedValue(
         makeValidResponse(
           JSON.stringify([
@@ -421,10 +423,64 @@ describe("generateGeminiJson", () => {
 
       await generateGeminiJson(defaultRequest);
 
-      // Verify primary model call includes thinkingConfig
       const callArgs = mockGenerateContent.mock.calls[0][0];
       expect(callArgs.model).toBe("gemini-3.5-flash");
-      expect(callArgs.config.thinkingConfig).toBeDefined();
+      expect(callArgs.config.thinkingConfig).toBeUndefined();
+    });
+
+    it("does not include thinkingConfig for Gemini 3 fallback model", async () => {
+      // Primary fails, fallback (gemini-3.1-flash-lite) is used
+      // Both are Gemini 3 series — no thinkingBudget should be sent
+      mockGenerateContent
+        .mockResolvedValueOnce(makeValidResponse("not json"))
+        .mockResolvedValueOnce(
+          makeValidResponse(
+            JSON.stringify([
+              {
+                question: "Q1",
+                choices: ["A", "B", "C", "D"],
+                answer: 0,
+              },
+            ])
+          )
+        );
+
+      const result = await generateGeminiJson<
+        Array<{ question: string }>
+      >(defaultRequest);
+
+      expect(result.modelId).toBe("gemini-3.1-flash-lite");
+
+      // Both calls should have no thinkingConfig
+      const primaryCall = mockGenerateContent.mock.calls[0][0];
+      const fallbackCall = mockGenerateContent.mock.calls[1][0];
+      expect(primaryCall.config.thinkingConfig).toBeUndefined();
+      expect(fallbackCall.config.thinkingConfig).toBeUndefined();
+    });
+
+    it("includes thinkingConfig for Gemini 2.5 series when enableThinking is true", async () => {
+      setEnv("GEMINI_PRIMARY_MODEL", "gemini-2.5-flash");
+      setEnv("GEMINI_FALLBACK_MODEL", "gemini-2.0-flash");
+
+      mockGenerateContent.mockResolvedValue(
+        makeValidResponse(
+          JSON.stringify([
+            {
+              question: "Q1",
+              choices: ["A", "B", "C", "D"],
+              answer: 0,
+            },
+          ])
+        )
+      );
+
+      await generateGeminiJson(defaultRequest);
+
+      const callArgs = mockGenerateContent.mock.calls[0][0];
+      expect(callArgs.model).toBe("gemini-2.5-flash");
+      expect(callArgs.config.thinkingConfig).toEqual({
+        thinkingBudget: expect.any(Number),
+      });
     });
 
     it("does not include thinkingConfig when enableThinking is false", async () => {
@@ -445,6 +501,30 @@ describe("generateGeminiJson", () => {
       await generateGeminiJson(defaultRequest);
 
       const callArgs = mockGenerateContent.mock.calls[0][0];
+      expect(callArgs.config.thinkingConfig).toBeUndefined();
+    });
+
+    it("does not include thinkingConfig for Gemini 2.5 when enableThinking is false", async () => {
+      setEnv("GEMINI_PRIMARY_MODEL", "gemini-2.5-flash");
+      setEnv("GEMINI_FALLBACK_MODEL", "gemini-2.0-flash");
+      setEnv("GEMINI_ENABLE_THINKING", "false");
+
+      mockGenerateContent.mockResolvedValue(
+        makeValidResponse(
+          JSON.stringify([
+            {
+              question: "Q1",
+              choices: ["A", "B", "C", "D"],
+              answer: 0,
+            },
+          ])
+        )
+      );
+
+      await generateGeminiJson(defaultRequest);
+
+      const callArgs = mockGenerateContent.mock.calls[0][0];
+      expect(callArgs.model).toBe("gemini-2.5-flash");
       expect(callArgs.config.thinkingConfig).toBeUndefined();
     });
   });

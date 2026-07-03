@@ -67,6 +67,31 @@ function supportsThinking(modelId: string): boolean {
   );
 }
 
+/**
+ * Returns true if the model is a Gemini 3 series model.
+ * Gemini 3 series uses the model's default thinking behavior and
+ * should not receive an explicit `thinkingBudget`.
+ */
+export function isGemini3Model(modelId: string): boolean {
+  return modelId.toLowerCase().startsWith("gemini-3");
+}
+
+/**
+ * Returns true if the model supports an explicit `thinkingBudget` config.
+ * Gemini 3 series does NOT support `thinkingBudget` — it uses the model's
+ * default thinking behavior instead. Only Gemini 2.5 series and models
+ * with "thinking" in their ID (excluding Gemini 3) should receive it.
+ */
+export function supportsThinkingBudget(modelId: string): boolean {
+  const normalized = modelId.toLowerCase();
+
+  if (isGemini3Model(normalized)) {
+    return false;
+  }
+
+  return normalized.startsWith("gemini-2.5") || normalized.includes("thinking");
+}
+
 export function getGeminiModelConfig(): GeminiModelConfig {
   const primaryModel =
     readOptionalEnv("GEMINI_PRIMARY_MODEL") ?? DEFAULT_PRIMARY_MODEL;

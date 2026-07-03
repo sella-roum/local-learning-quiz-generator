@@ -4,7 +4,7 @@ import {
   type GenerateContentConfig,
   type GenerateContentResponse,
 } from "@google/genai";
-import { getGeminiModelConfig } from "@/lib/server/gemini-config";
+import { getGeminiModelConfig, supportsThinkingBudget } from "@/lib/server/gemini-config";
 import { debugLog, serverErrorLog } from "@/lib/server/safe-logger";
 
 export interface GeminiJsonRequest {
@@ -102,7 +102,7 @@ export async function generateGeminiJson<T>(
       const generationConfig: GenerateContentConfig = {
         ...request.config,
       };
-      if (enableThinking && thinkingModelIds.includes(modelId)) {
+      if (enableThinking && thinkingModelIds.includes(modelId) && supportsThinkingBudget(modelId)) {
         generationConfig.thinkingConfig = { thinkingBudget };
       }
 
