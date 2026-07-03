@@ -69,16 +69,12 @@
 
 ### 1. PDF上限は20MBへ統一する
 
-以前の補正案では、Base64化後のリクエストサイズ余白を考慮してPDF上限を14MBにする案がありました。
-
-ただし、現時点では以下の方針に統一します。
-
 - PDFファイルのアプリ上限は **20MB pre-base64** とする。
 - README、UI、テスト、`src/lib/limits.ts`、AGENTS.md、関連docsの表記を20MBに揃える。
 - 20MB PDFをBase64 inlineDataとして送信すると、実際のpayloadは20MBを超える可能性がある。
 - 20MBは「常にGemini inlineDataで成功する保証」ではなく、「アプリとして受け付ける上限」として扱う。
 - PR 2ではGemini Files API対応は実施しない。
-- Files API移行は、後述の条件を満たした場合に別TASKとして扱う。
+- Files API移行は、TASK-104の条件を満たした場合に別TASKとして扱う。
 
 ### 2. Geminiは3系/Thinking前提で見直す
 
@@ -222,7 +218,9 @@ Gemini 3系をPrimaryにする場合、この判定では `gemini-3.5-flash` を
 
 ### 完了条件
 
-- Gemini 3系モデルでもThinking設定が有効化できる。
+- Gemini 3系モデルでThinkingが無効化されない。
+- SDKで明示的なThinking設定が可能な場合は、そのconfig生成をテストする。
+- SDKで明示的なThinking設定ができない場合は、READMEに「Gemini 3.5 FlashのデフォルトThinking挙動に委ねる」と明記する。
 - 古い2.5専用判定が残っていない。
 - READMEに、現在実装で使われるThinking envだけが記載されている。
 - Thinking tokenによりコストが増える可能性がdocsに明記されている。
@@ -247,11 +245,16 @@ PR 1では `APP_ACCESS_TOKEN` による簡易トークンチェックを実装�
 - サーバー側env名は `APP_ACCESS_TOKEN` とする。
 - クライアントは `X-App-Access-Token` headerでトークンを送る。
 - `NEXT_PUBLIC_APP_ACCESS_TOKEN` は使用禁止とする。
-- トークンはユーザーが初回利用時に入力し、localStorageに保存する。
 - localStorage keyは `local-learning-quiz-generator:app-access-token` とする。
-- Token入力UIは、AI API呼び出し時に401または503を受けた場合に表示するモーダルとして実装する。
+- AI API呼び出し前にlocalStorageのtokenを確認する。
+- tokenが未保存の場合は、APIを呼び出す前にToken入力モーダルを表示する。
+- token保存済みの場合のみ、`X-App-Access-Token` headerを付与してAI APIを呼び出す。
+- 401 `UNAUTHORIZED` を受けた場合はToken入力モーダルを表示する。
+- 401時は保存済みtokenが誤っている可能性があるため、モーダル上で再入力できるようにする。
+- 401時に保存済みtokenを自動削除しない。再入力が成功した場合のみ新しいtokenで上書きする。
+- 503 `CONFIGURATION_REQUIRED` を受けた場合はToken入力欄を表示しない。
+- 503時は「サーバー側のAPP_ACCESS_TOKENが未設定です。管理者またはデプロイ設定を確認してください」と表示する。
 - 設定画面の新設はPR 1では行わない。
-- 401を受けた場合は保存済みtokenが誤っている可能性があるため、モーダル上で再入力できるようにする。
 - AI API routeは、`APP_ACCESS_TOKEN` が設定されている場合、header不一致なら401を返す。
 - 本番環境で `APP_ACCESS_TOKEN` が未設定の場合、AI API routeは503 `CONFIGURATION_REQUIRED` を返す。
 - 本番判定は `process.env.NODE_ENV === "production"` とする。
@@ -285,7 +288,9 @@ URL取得API `/api/fetch-url` はPR 3で新規実装するため、PR 3の時点
 
 - PR 1で `APP_ACCESS_TOKEN` チェックが実装されている。
 - `NEXT_PUBLIC_APP_ACCESS_TOKEN` が追加されていない。
-- Token入力UIが401/503時のモーダルとして実装されている。
+- token未保存時はAPI呼び出し前にToken入力モーダルが表示される。
+- 401時はToken入力モーダルが表示される。
+- 503時はToken入力欄を表示せず、管理者向け設定エラーとして表示される。
 - localStorage keyが `local-learning-quiz-generator:app-access-token` で統一されている。
 - 本番判定が `process.env.NODE_ENV === "production"` で統一されている。
 - 本番環境で `APP_ACCESS_TOKEN` 未設定の場合、AI API routeが503を返す。
@@ -370,6 +375,12 @@ PR 3ではサーバーAPI方式を採用する。
 - 既存のクライアント直fetch実装は削除する。
 - URL取得は必ずアプリAPI route経由に統一する。
 - `/api/fetch-url` にはPR 1で作成した認証ヘルパーを適用する。
+- `/api/fetch-url` の上流取得先はJina Readerに固定する。
+- `/api/fetch-url` は対象URLをアプリサーバーから直接fetchしない。
+- 対象URLをJina Readerへ渡すURL生成は `buildJinaReaderUrl(targetUrl: string)` の専用関数に切り出す。
+- `buildJinaReaderUrl()` では二重prefixを禁止する。
+- `buildJinaReaderUrl()` は、すでに `https://r.jina.ai/` で始まるURLを入力として受け取った場合、エラーにする。
+- クライアントはJina Readerを直接呼ばない。
 - `docs/architecture.md` のAPI route一覧を実装と一致させる。
 
 ### 完了条件
@@ -379,6 +390,9 @@ PR 3ではサーバーAPI方式を採用する。
 - `http:` / `https:` 以外を拒否する。
 - 取得本文の最大サイズを超えた場合に明確なエラーを返す。
 - クライアントから `https://r.jina.ai/` を直接fetchしていない。
+- `/api/fetch-url` が対象URLを直接fetchしていない。
+- Jina Reader URL生成が専用関数に分離されている。
+- 二重prefixを作らないテストがある。
 
 ---
 
@@ -396,12 +410,16 @@ PR 4では以下を実装する。
 
 - アップロード直後にファイルをIndexedDBへ保存する。
 - 保存直後、解析を自動で1回開始する。
-- 解析中は `analysisStatus: "pending"` とする。
-- 成功時は `analysisStatus: "success"` とする。
+- 解析開始時は `analysisStatus: "pending"` とする。
+- 解析開始時は `analysisStartedAt` を保存する。
+- 成功時は `analysisStatus: "success"` とし、`analyzedAt` を保存する。
 - 失敗時は `analysisStatus: "failed"` とし、`analysisError` を保存する。
 - 失敗時のみ「再解析」ボタンを表示する。
 - 手動解析モードのON/OFF設定は実装しない。
 - クイズ生成画面では `analysisStatus: "failed"` のファイルを警告する。
+- `analysisStatus: "pending"` かつ `analysisStartedAt` から10分以上経過したファイルは、一覧表示時に「解析中断」として扱う。
+- 解析中断状態では「再解析」ボタンを表示する。
+- 解析中断状態を表示するために、新しいstatus値は追加しない。保存値は `pending` のまま、UI表示上だけ「解析中断」とする。
 
 ### 追加フィールド
 
@@ -410,14 +428,17 @@ PR 4では以下を実装する。
 - `analysisStatus?: "pending" | "success" | "failed"`
 - `analysisError?: string`
 - `analysisModel?: string`
+- `analysisStartedAt?: Date`
 - `analyzedAt?: Date`
 
 ### 完了条件
 
 - AI解析失敗が成功扱いで見えなくなる。
 - 解析失敗ファイルを一覧で識別できる。
+- 解析中断ファイルを一覧で識別できる。
 - 再解析できる。
 - 解析失敗ファイルからクイズ生成する場合、明確な警告が出る。
+- 解析中断ファイルからクイズ生成する場合、明確な警告が出る。
 - AI API一時障害があってもファイル保存はできる。
 
 ---
@@ -451,6 +472,11 @@ PR 4では以下を実装する。
 }
 ```
 
+初期prompt versionは以下に固定する。
+
+- quiz generation: `quiz-generation-v1`
+- keyword/summary extraction: `keyword-summary-v1`
+
 以下は保存しない。
 
 - 元資料本文
@@ -476,6 +502,7 @@ PR 4では以下を実装する。
 - 新規生成クイズに生成モデルが保存される。
 - fallbackで生成されたクイズを後から識別できる。
 - importしたクイズは `generationSource: "import"` で区別できる。
+- 新規生成クイズに `generationPromptVersion` が保存される。
 - prompt全文やpayload全文がQuiz metadataに保存されていない。
 - 既存データは壊れない。
 - DB version update方針がdocsに追記されている。
@@ -615,12 +642,14 @@ DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装�
 - IP literalのprivate/loopback/link-localを拒否する。
 - DNS解決ベースの厳密チェックを別TASKとして起票する。
 - READMEに「初期実装はhostname/IP literalベースのSSRF緩和であり、DNS rebinding等の厳密対策は別TASK」と明記する。
+- PR本文に「実装できなかった理由」「使用runtime」「代替として実装した拒否内容」「DNS rebinding等の残リスク」「後続TASK名」を明記する。
 
 ### 完了条件
 
 - `data:`、`file:`、`javascript:` が拒否される。
 - `localhost` とprivate IP literalが拒否される。
 - 不正URLで外部fetchしない。
+- DNS解決ベースチェックを省略した場合、PR本文に残リスクと後続TASKが明記されている。
 
 ---
 
@@ -632,7 +661,8 @@ DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装�
 - 最大本文長: `AI_INPUT_LIMITS.maxUrlTextChars`、現行100,000文字
 - 100,000文字を超える場合はsilent truncateしない。
 - 100,000文字を超える場合は `URL_CONTENT_TOO_LARGE` としてエラー表示する。
-- Content-Lengthが取得でき、明らかに上限超過が見込まれる場合は本文取得前に拒否する。
+- Content-Lengthが取得できる場合、`Content-Length > 400_000` bytes なら本文取得前に `URL_CONTENT_TOO_LARGE` を返す。
+- Content-Lengthが取得できない場合は、本文読み取り後に100,000文字を超えた時点で `URL_CONTENT_TOO_LARGE` を返す。
 - timeout時は `URL_FETCH_TIMEOUT` としてエラー表示する。
 - 取得失敗時は `URL_FETCH_FAILED` としてエラー表示する。
 
@@ -641,6 +671,7 @@ DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装�
 - 外部サービス応答遅延でUIが長時間固まらない。
 - 巨大ページ取得でメモリを過剰消費しない。
 - 100,000文字超過時にsilent truncateされない。
+- `Content-Length > 400_000` bytes の場合、本文取得前に拒否される。
 
 ---
 
