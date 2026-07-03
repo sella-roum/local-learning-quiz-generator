@@ -19,22 +19,33 @@
 - UX / 学習体験
 - ドキュメント整合性
 
-このドキュメントは、即時実装指示ではありません。各タスクは必要に応じて個別PRへ分割してください。
+---
+
+## 実装分割ルール
+
+このドキュメントの推奨PR分割を原則とします。
+
+- PR分割を変更する場合は、PR本文に「変更理由」「影響範囲」「検証範囲」を明記する。
+- 複数PRをまとめる場合でも、各TASKの完了条件を省略してはならない。
+- 「検討する」「必要に応じて」「方針決定する」のまま実装PRへ進めてはならない。
+- 実装PRでは、このドキュメントに記載された固定仕様を優先する。
+- 固定仕様を変更する場合は、先にこのドキュメントを更新する。
 
 ---
 
 ## レビュー反映方針
 
-初版レビューを踏まえ、以下を修正方針として明確化します。
+初版レビューと再レビューを踏まえ、以下を修正方針として固定します。
 
 1. **AI API公開運用リスク対策はGemini更新より後回しにしない。**
    - 公開デプロイの可能性がある限り、Geminiモデル更新とAPI保護は同じ基盤PRで扱う。
    - モデルを新しくしても、API routeが無防備なままではGemini APIコストリスクが残る。
 
-2. **`APP_ACCESS_TOKEN` は課金保護の完全対策ではない。**
-   - フロントからAPIを呼ぶ構造では、フロント埋め込みトークンはDevTools等で確認できる。
-   - 個人利用・限定共有では簡易防御として有効だが、公開アプリの課金保護としては不十分。
-   - 公開運用する場合は、認証、サーバー側レート制限、ユーザーごとのAPIキー方式などを別途検討する。
+2. **`APP_ACCESS_TOKEN` はPR 1で実装する。**
+   - docsで注意喚起するだけにはしない。
+   - ただし、フロントからAPIを呼ぶ構造では完全な課金保護にはならない。
+   - 個人利用・限定共有では簡易防御として扱う。
+   - 不特定多数向け公開利用は、認証・サーバー側レート制限・ユーザー持ちAPIキー方式のいずれかが入るまで非推奨とする。
 
 3. **Thinking設定はdocsだけ先行してenvを増やさない。**
    - 実装で読み込まないenvをREADMEや `.env.example` に追加しない。
@@ -45,7 +56,12 @@
    - `analysisStatus` や `generationModel` を入れる場合は、Dexie version 3の実装、既存v2互換、UI側の未設定値ハンドリングまでセットで対応する。
 
 5. **AI解析とファイル保存の分離はUXではなくデータ品質・障害耐性の問題として扱う。**
-   - P3ではなくP1へ移動し、解析状態追加と同じPRで扱う。
+   - P3ではなくP1として扱う。
+   - 解析状態追加と同じPRで扱う。
+
+6. **`generationPrompt` 全文は保存しない。**
+   - 元資料本文、生成prompt全文、Geminiへ送信したpayload全文はQuiz metadataに保存しない。
+   - 保存するのはprompt version、生成options、生成モデル、生成日時などの追跡情報に限定する。
 
 ---
 
@@ -60,8 +76,9 @@
 - PDFファイルのアプリ上限は **20MB pre-base64** とする。
 - README、UI、テスト、`src/lib/limits.ts`、AGENTS.md、関連docsの表記を20MBに揃える。
 - 20MB PDFをBase64 inlineDataとして送信すると、実際のpayloadは20MBを超える可能性がある。
-- そのため、Gemini API側で413/上限超過/通信失敗が増える場合は、別タスクとしてGemini Files APIの利用を検討する。
 - 20MBは「常にGemini inlineDataで成功する保証」ではなく、「アプリとして受け付ける上限」として扱う。
+- PR 2ではGemini Files API対応は実施しない。
+- Files API移行は、後述の条件を満たした場合に別TASKとして扱う。
 
 ### 2. Geminiは3系/Thinking前提で見直す
 
@@ -71,23 +88,21 @@ Google AI for Developers のModelsページでは、Stableモデルとして `ge
 
 このため、現在の `gemini-2.0-flash` や `gemini-2.5-flash-preview-04-17` 前提の設定は古い。
 
-### 3. すぐにInteractions APIへ全面移行するかは別判断
+### 3. すぐにInteractions APIへ全面移行しない
 
-Gemini公式ドキュメントではInteractions APIが一般提供され、最新機能・モデルへのアクセスに推奨されている。
+このリポジトリは現在 `@google/genai` の `ai.models.generateContent()` を使っているため、PR 1ではInteractions APIへ移行しない。
 
-ただし、このリポジトリは現在 `@google/genai` の `ai.models.generateContent()` を使っているため、即時移行は影響範囲が大きい。
-
-まずは以下の順で進める。
+PR 1では以下のみ実施する。
 
 1. 現行 `generateContent` 実装のまま、モデル名・Thinking対応判定・設定値を最新化する。
-2. Interactions API移行可否を別タスクで調査する。
-3. 移行する場合は、APIレスポンス形式、thought signatures、streaming、保存メタデータへの影響を整理してから実装する。
+2. Interactions API向けの `thinking_level` envは追加しない。
+3. Interactions API移行は別TASKとして扱う。
 
 ### 4. 公開運用前提を曖昧にしない
 
 このアプリはローカルファーストだが、Vercel等へ公開デプロイされる可能性がある。
 
-そのため、以後のタスクでは以下を区別する。
+利用形態は以下に分ける。
 
 - ローカル利用
 - 個人利用 / 限定共有
@@ -122,24 +137,44 @@ Gemini公式ドキュメントではInteractions APIが一般提供され、最�
 
 この状態では、環境変数未設定時・READMEどおり設定した時・本番環境で異なる挙動になりやすい。
 
-### 対応内容
+### 固定仕様
 
-- `src/lib/server/gemini-config.ts` のデフォルトを更新する。
-  - Primary: `gemini-3.5-flash`
-  - Fallback: `gemini-3.1-flash-lite`
-- `.env.example` を同じ値へ更新する。
-- READMEのEnvironment Variables表を更新する。
-- `docs/maintenance.md`、`AGENTS.md`、必要に応じて設計docsも更新する。
-- 古いモデル名の残存を検索して削除または注釈付きで退避する。
+- Primary model: `gemini-3.5-flash`
+- Fallback model: `gemini-3.1-flash-lite`
+- `gemini-2.0-flash` は現行デフォルトとして残さない。
+- `gemini-2.5-flash-preview-04-17` は現行デフォルトとして残さない。
+
+### 更新対象
+
+以下は必ず更新する。
+
+- `src/lib/server/gemini-config.ts`
+- `.env.example`
+- `README.md`
+- `AGENTS.md`
+- `docs/maintenance.md`
+- `docs/security-and-privacy.md`
+
+以下は古いモデル名が存在する場合のみ更新する。
+
+- `docs/architecture.md`
+- `docs/plans/**/*.md`
+
+古いモデル名の扱い:
+
+- 現行仕様としての `gemini-2.0-flash` / `gemini-2.5-flash-preview-04-17` は削除する。
+- 過去経緯として残す場合は「過去仕様であり、現行デフォルトではない」と注記する。
 
 ### fallbackモデルの扱い
 
 `gemini-3.1-flash-lite` は、Primary失敗時の代替として扱う。
 
 - fallback使用時は、品質・出力傾向がPrimaryと変わる可能性がある。
-- fallbackで成功した場合、APIレスポンスmetaに `fallbackUsed: true` と実際の `modelId` を含める。
-- 保存されるQuiz metadataにも実際に使用した `modelId` を保存できるようにする。
-- 最小対応として、PR 1ではAPIレスポンスに `modelId` / `fallbackUsed` を返せる形まで入れる。
+- PR 1ではレスポンス全体の `{ data, meta }` 化は行わない。
+- 既存レスポンス形式を維持し、top-level optional fieldとして以下だけ追加する。
+  - `modelId?: string`
+  - `fallbackUsed?: boolean`
+- 正式なレスポンス形式統一はPR 5で実施する。
 
 ### 完了条件
 
@@ -162,22 +197,28 @@ Gemini 3系をPrimaryにする場合、この判定では `gemini-3.5-flash` を
 
 また、現行実装は `thinkingBudget` を使っているが、Interactions API側の最新ドキュメントでは `thinking_level` が案内されている。
 
-### 対応内容
+### 固定仕様
 
-- `supportsThinking()` をGemini 3系対応にする。
-- 現行 `generateContent` APIで使えるThinking設定を確認し、`thinkingBudget` 継続可否を判断する。
-- `GEMINI_ENABLE_THINKING` のデフォルトを見直す。
-- 実装で使わない `GEMINI_THINKING_LEVEL` は `.env.example` / README に追加しない。
-- Interactions APIへ移行する場合のみ、`thinking_level` を正式設定として導入する。
+- PR 1では `generateContent` APIを継続する。
+- PR 1ではInteractions APIへ移行しない。
+- `GEMINI_THINKING_LEVEL` は追加しない。
+- `supportsThinking()` は `gemini-3` / `gemini-2.5` / `thinking` を許可する。
+- `GEMINI_ENABLE_THINKING` のデフォルトは `true` とする。
 
-### 推奨方針
+### `GEMINI_THINKING_BUDGET` の扱い
 
-短期対応では、以下を採用する。
+`GEMINI_THINKING_BUDGET` は以下をすべて満たす場合のみ維持する。
 
-- `GEMINI_ENABLE_THINKING=true`
-- `supportsThinking()` は `gemini-3` / `gemini-2.5` / `thinking` を許可
-- `GEMINI_THINKING_BUDGET` は現行SDKで実行確認できる場合のみ維持する
-- `GEMINI_THINKING_LEVEL` はdocsだけ先行して追加しない
+- `npm run check` が成功する。
+- `npm test` が成功する。
+- `gemini-3.5-flash` に対してThinking設定を付与する単体テストを追加し、期待するconfigが生成される。
+- SDK型定義上、thinking設定が許容される。
+
+上記を満たせない場合:
+
+- `GEMINI_THINKING_BUDGET` は削除する。
+- `GEMINI_ENABLE_THINKING` のみ残す。
+- READMEには「ThinkingはGemini 3.5 Flashのデフォルト挙動に委ねる」と明記する。
 
 ### 完了条件
 
@@ -199,53 +240,49 @@ Gemini 3系をPrimaryにする場合、この判定では `gemini-3.5-flash` を
 
 CORSヘッダーはブラウザ制御の補助であり、APIコスト保護としては不十分。
 
-### 重要な制約
+### 固定仕様
 
-`APP_ACCESS_TOKEN` のようなフロントから送る固定トークンは、公開アプリでは完全な保護策にならない。
+PR 1では `APP_ACCESS_TOKEN` による簡易トークンチェックを実装する。
 
-理由:
+- サーバー側env名は `APP_ACCESS_TOKEN` とする。
+- クライアントは `X-App-Access-Token` headerでトークンを送る。
+- `NEXT_PUBLIC_APP_ACCESS_TOKEN` は使用禁止とする。
+- トークンはユーザーが初回利用時に入力し、localStorageに保存する。
+- AI API routeは、`APP_ACCESS_TOKEN` が設定されている場合、header不一致なら401を返す。
+- 本番環境で `APP_ACCESS_TOKEN` が未設定の場合、AI API routeは503 `CONFIGURATION_REQUIRED` を返す。
+- 開発環境では `APP_ACCESS_TOKEN` 未設定でも許可する。
 
-- ブラウザに渡した値はDevTools等で確認できる。
-- 静的な共有トークンは漏えい後に使い回される。
-- 不特定多数がアクセスできる公開アプリでは、トークンは課金保護ではなく簡易的な誤用防止に留まる。
+### 対象API route
 
-### 対応方針
+PR 1では以下のAPI routeに必ず適用する。
 
-利用形態別に対策を分ける。
+- `/api/generate-quiz`
+- `/api/extract-keywords-summary`
 
-#### ローカル利用
+URL取得API `/api/fetch-url` はPR 3で新規実装するため、PR 3の時点で同じ認証ヘルパーを適用する。
 
-- 追加認証なしでも許容する。
-- READMEに「ローカル利用前提」と明記する。
+### エラー仕様
 
-#### 個人利用 / 限定共有
+- token不一致: 401 `UNAUTHORIZED`
+- 本番環境で `APP_ACCESS_TOKEN` 未設定: 503 `CONFIGURATION_REQUIRED`
+- Gemini quota/rate limit系: 429 `AI_RATE_LIMITED`
+- Gemini payload上限系: 413 `AI_PAYLOAD_TOO_LARGE`
+- Geminiその他失敗: 502 `AI_PROVIDER_ERROR`
 
-- `APP_ACCESS_TOKEN` による簡易トークンを許容する。
-- API routeはトークン不一致なら401を返す。
-- READMEに「簡易防御であり、公開アプリの課金保護ではない」と明記する。
+### 注意
 
-#### 公開利用
-
-以下のいずれかを必須にする。
-
-- 認証付きアプリ化
-- サーバー側レート制限
-- ユーザー持ちGemini APIキー方式
-- 利用者ごとの日次上限
-
-### PR 1での短期対応
-
-- API routeに簡易トークンチェックを入れる、または公開利用しないことをREADMEに明確化する。
-- `APP_ACCESS_TOKEN` を入れる場合は、フロント埋め込みでは完全保護にならないことをdocsへ明記する。
-- 401エラー時のフロント表示を整える。
-- 429/RESOURCE_EXHAUSTED等のGemini APIエラー表示を整理する。
+- この方式は個人利用 / 限定共有向けの簡易防御である。
+- 不特定多数向け公開利用の完全な課金保護ではない。
+- READMEにこの制約を明記する。
 
 ### 完了条件
 
-- 認証なしでAI API routeを叩けない、または公開運用しないことが明確に文書化されている。
-- READMEにAPIコスト保護の注意がある。
-- `APP_ACCESS_TOKEN` が完全な課金保護ではないことが明記されている。
-- 401/429などのユーザー向けエラー表示が整備されている。
+- PR 1で `APP_ACCESS_TOKEN` チェックが実装されている。
+- `NEXT_PUBLIC_APP_ACCESS_TOKEN` が追加されていない。
+- 本番環境で `APP_ACCESS_TOKEN` 未設定の場合、AI API routeが503を返す。
+- token不一致時に401を返す。
+- 401/413/429/502/503のユーザー向けエラー表示が整備されている。
+- READMEに簡易トークンの限界が明記されている。
 
 ---
 
@@ -257,26 +294,29 @@ CORSヘッダーはブラウザ制御の補助であり、APIコスト保護と�
 
 今回の決定として、PDF上限は20MB pre-base64に統一する。
 
-### 対応内容
+### 固定仕様
 
 - `src/lib/limits.ts` の `maxPdfBytes` は20MBのまま維持する。
 - READMEのPDF上限表を20MBに更新する。
 - PDF Processing Policy の説明を20MB方針に更新する。
 - `AGENTS.md` に残る14MB記述を20MBへ更新する。
-- `docs/plans/2026-06-25_review-feedback-adjustments.md` など、14MB方針を残す文書がある場合は「過去判断・現在は20MBへ変更」と追記するか、参照時に混乱しないよう注意書きを追加する。
-- テストが20MB前提であることを確認する。
+- `docs/plans/2026-06-25_review-feedback-adjustments.md` など、14MB方針を残す文書には「過去判断・現在は20MBへ変更」と追記する。
+- テストは20MB前提へ統一する。
+- PR 2ではGemini Files API対応は実施しない。
 
-### 注意点
+### Files API検討条件
 
-- 20MB PDFをBase64化するとpayloadは約26.7MB相当になる。
-- Gemini inlineData側の実効上限により、20MB近いPDFでは失敗する可能性がある。
-- 失敗が多い場合はGemini Files APIへ移行する。
+以下のいずれかを満たした場合、別TASKとしてGemini Files API移行を起票する。
+
+- 18MB以上20MB以下のPDFで、手動確認3件中2件以上がpayload上限または通信上限系エラーで失敗する。
+- Gemini APIから413 / `PAYLOAD_TOO_LARGE` / `request entity too large` 相当のエラーが確認される。
 
 ### 完了条件
 
 - リポジトリ内のPDF上限表記が20MBで統一されている。
 - 14MBが現行仕様として残っていない。
 - 20MB近辺の失敗可能性がREADMEに明記されている。
+- Files APIはPR 2に含まれていない。
 
 ---
 
@@ -288,7 +328,7 @@ CORSヘッダーはブラウザ制御の補助であり、APIコスト保護と�
 
 「IndexedDBに保存される」「サーバーに保存しない」という説明だけでは、外部送信されないと誤読される可能性がある。
 
-### 対応内容
+### 固定仕様
 
 README / `docs/security-and-privacy.md` / UIの文言を以下の趣旨へ統一する。
 
@@ -312,31 +352,16 @@ README / `docs/security-and-privacy.md` / UIの文言を以下の趣旨へ統一
 
 この不整合は、AIエージェントによる後続実装時の混乱原因になる。
 
-### 対応方針
+### 固定仕様
 
-以下のどちらかを選ぶ。
-
-#### 案A: サーバーAPI化する
+PR 3ではサーバーAPI方式を採用する。
 
 - `/api/fetch-url` を実装する。
-- クライアントはアプリAPIだけを呼ぶ。
-- サーバー側でURL scheme制限、timeout、サイズ制限、エラー整形を行う。
-
-#### 案B: クライアント直fetchを正とする
-
-- `docs/architecture.md` から `/api/fetch-url` を削除する。
-- URL取得はクライアントからJina Readerへ直接送信する設計として明記する。
-
-### 推奨方針
-
-案Aを推奨する。
-
-理由:
-
-- URL scheme制限を実装しやすい。
-- タイムアウト制御を一元化しやすい。
-- 将来的なログ・監査・レート制限と整合する。
-- UI側の責務が軽くなる。
+- クライアント直fetch方式は採用しない。
+- 既存のクライアント直fetch実装は削除する。
+- URL取得は必ずアプリAPI route経由に統一する。
+- `/api/fetch-url` にはPR 1で作成した認証ヘルパーを適用する。
+- `docs/architecture.md` のAPI route一覧を実装と一致させる。
 
 ### 完了条件
 
@@ -344,6 +369,7 @@ README / `docs/security-and-privacy.md` / UIの文言を以下の趣旨へ統一
 - URL取得にtimeoutがある。
 - `http:` / `https:` 以外を拒否する。
 - 取得本文の最大サイズを超えた場合に明確なエラーを返す。
+- クライアントから `https://r.jina.ai/` を直接fetchしていない。
 
 ---
 
@@ -355,30 +381,27 @@ README / `docs/security-and-privacy.md` / UIの文言を以下の趣旨へ統一
 
 この状態では、解析失敗ファイルが通常ファイルとして混ざり、後続のクイズ生成品質を下げる。
 
-### 対応内容
+### 固定仕様
 
-- `FileItem` に解析状態を追加する。
-  - `analysisStatus?: "pending" | "success" | "failed"`
-  - `analysisError?: string`
-  - `analysisModel?: string`
-  - `analyzedAt?: Date`
-- ファイル保存とAI解析の責務を分離する。
-- ファイル保存だけを先に完了できるようにする。
-- 解析は自動開始または手動開始を選べるようにする。
-- ファイル一覧に解析中/成功/失敗を表示する。
-- 解析失敗ファイルには「再解析」ボタンを出す。
-- クイズ生成画面では解析失敗ファイルを警告する。
+PR 4では以下を実装する。
 
-### 推奨方針
+- アップロード直後にファイルをIndexedDBへ保存する。
+- 保存直後、解析を自動で1回開始する。
+- 解析中は `analysisStatus: "pending"` とする。
+- 成功時は `analysisStatus: "success"` とする。
+- 失敗時は `analysisStatus: "failed"` とし、`analysisError` を保存する。
+- 失敗時のみ「再解析」ボタンを表示する。
+- 手動解析モードのON/OFF設定は実装しない。
+- クイズ生成画面では `analysisStatus: "failed"` のファイルを警告する。
 
-ファイルは保存し、AI解析は別状態として管理する。
+### 追加フィールド
 
-理由:
+`FileItem` に以下を追加する。
 
-- 大きなファイルの再アップロードを避けられる。
-- API一時障害から回復しやすい。
-- ユーザーがファイル保存とAI解析を分けて理解できる。
-- 解析失敗を成功扱いとして混入させずに済む。
+- `analysisStatus?: "pending" | "success" | "failed"`
+- `analysisError?: string`
+- `analysisModel?: string`
+- `analyzedAt?: Date`
 
 ### 完了条件
 
@@ -394,29 +417,50 @@ README / `docs/security-and-privacy.md` / UIの文言を以下の趣旨へ統一
 
 ### 背景
 
-現在の `Quiz` には、どのGeminiモデルで生成されたか、どのdifficulty/promptで生成されたかが保存されていない。
+現在の `Quiz` には、どのGeminiモデルで生成されたか、どのdifficulty/prompt versionで生成されたかが保存されていない。
 
 モデル更新やプロンプト改善を行う場合、過去クイズの品質比較や原因分析が難しくなる。
 
-### 対応内容
+### 固定仕様
 
-`Quiz` に以下の任意フィールドを追加する。
+`generationPrompt` 全文は保存しない。
 
-- `sourceFileName?: string`
-- `generationModel?: string`
-- `generationDifficulty?: "easy" | "medium" | "hard"`
-- `generationPrompt?: string`
-- `generatedAt?: Date`
-- `generationSource?: "single-file" | "multi-file" | "import" | "manual"`
-- `fallbackUsed?: boolean`
+代わりに、`Quiz` に以下の任意フィールドを追加する。
 
-APIレスポンスにも `modelId` / `fallbackUsed` を含める。
+```ts
+{
+  sourceFileName?: string;
+  generationModel?: string;
+  generationPromptVersion?: string;
+  generationOptions?: {
+    difficulty?: "easy" | "medium" | "hard";
+    requestedCount?: number;
+  };
+  generatedAt?: Date;
+  generationSource?: "single-file" | "multi-file" | "import" | "manual";
+  fallbackUsed?: boolean;
+}
+```
+
+以下は保存しない。
+
+- 元資料本文
+- 生成prompt全文
+- Geminiへ送信したpayload全文
+- PDF/画像のBase64本文
+
+### APIレスポンス
+
+- PR 1では既存レスポンス形式を維持し、top-level optional fieldとして `modelId` / `fallbackUsed` を追加する。
+- PR 5では正式に `{ data, meta }` 形式へ移行する。
+- PR 5では既存フロントをすべて新形式へ対応させる。
 
 ### 完了条件
 
 - 新規生成クイズに生成モデルが保存される。
 - fallbackで生成されたクイズを後から識別できる。
-- importしたクイズは `generationSource: "import"` などで区別できる。
+- importしたクイズは `generationSource: "import"` で区別できる。
+- prompt全文やpayload全文がQuiz metadataに保存されていない。
 - 既存データは壊れない。
 - DB version update方針がdocsに追記されている。
 
@@ -430,14 +474,23 @@ APIレスポンスにも `modelId` / `fallbackUsed` を含める。
 
 現状はversion 2のみで、upgrade処理がない。
 
-### 対応内容
+### 固定仕様
 
 - `src/lib/db.ts` にversion 3を追加する。
 - 既存データに破壊的変更をしない。
-- 新規フィールドは任意項目として追加する。
+- 新規フィールドはすべて任意項目として追加する。
 - 既存ファイルは `analysisStatus` 未設定として扱い、UI側で「旧データ」として安全に表示できるようにする。
 - 既存クイズは `generationModel` 未設定でも表示・プレイ・exportできるようにする。
 - migration policyを `docs/data-model.md` に追記する。
+
+### migrationで禁止すること
+
+- `db.files.clear()`
+- `db.quizzes.clear()`
+- `db.sessions.clear()`
+- `db.results.clear()`
+- 既存recordの削除
+- 必須フィールド追加による旧データの読み込み不能化
 
 ### 完了条件
 
@@ -458,7 +511,18 @@ AI API routeの成功レスポンス・エラーレスポンスに統一的なme
 
 今後、モデルID、fallback有無、rejectedCount、処理時間、エラー分類を扱うにはレスポンス形式を揃える必要がある。
 
-### 対応内容
+### PR境界
+
+PR 1ではレスポンス全体の `{ data, meta }` 化は行わない。
+
+PR 1では既存レスポンス形式を維持し、top-level optional fieldとして以下だけ追加する。
+
+- `modelId?: string`
+- `fallbackUsed?: boolean`
+
+PR 5で正式に `{ data, meta }` 形式へ移行する。
+
+### PR 5での固定仕様
 
 成功レスポンスを以下の形へ寄せる。
 
@@ -500,34 +564,59 @@ AI API routeの成功レスポンス・エラーレスポンスに統一的なme
 
 ## TASK-301: URL validationを強化する
 
-### 対応内容
+### 固定仕様
 
 - `http:` / `https:` のみ許可する。
 - 空白・制御文字を拒否する。
 - URL正規化後の値を使う。
-- localhost/private IPなどを許可するか方針決定する。
-- Jina Readerに渡すURLをログに出す場合は本番で抑制する。
+- Jina Readerに渡すURLを本番ログに出さない。
+
+初期実装では以下を拒否する。
+
+- `localhost`
+- `127.0.0.0/8`
+- `10.0.0.0/8`
+- `172.16.0.0/12`
+- `192.168.0.0/16`
+- `169.254.0.0/16`
+- `::1`
+- `fc00::/7`
+- `fe80::/10`
+
+DNS解決後のIPがprivate/loopback/link-localの場合も拒否する。
+
+DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装できない場合は、PR 3では以下を必須にする。
+
+- hostnameベースで `localhost` を拒否する。
+- IP literalのprivate/loopback/link-localを拒否する。
+- DNS解決ベースの厳密チェックを別TASKとして起票する。
+- READMEに「初期実装はhostname/IP literalベースのSSRF緩和であり、DNS rebinding等の厳密対策は別TASK」と明記する。
 
 ### 完了条件
 
 - `data:`、`file:`、`javascript:` が拒否される。
+- `localhost` とprivate IP literalが拒否される。
 - 不正URLで外部fetchしない。
 
 ---
 
 ## TASK-302: URL取得にtimeoutとサイズ上限を入れる
 
-### 対応内容
+### 固定仕様
 
-- AbortControllerでtimeoutを設定する。
-- レスポンス本文の最大文字数を超えたら中断する。
-- Content-Lengthが取得できる場合は事前に拒否する。
-- ユーザー向けエラーを整備する。
+- timeout: 15秒
+- 最大本文長: `AI_INPUT_LIMITS.maxUrlTextChars`、現行100,000文字
+- 100,000文字を超える場合はsilent truncateしない。
+- 100,000文字を超える場合は `URL_CONTENT_TOO_LARGE` としてエラー表示する。
+- Content-Lengthが取得でき、明らかに上限超過が見込まれる場合は本文取得前に拒否する。
+- timeout時は `URL_FETCH_TIMEOUT` としてエラー表示する。
+- 取得失敗時は `URL_FETCH_FAILED` としてエラー表示する。
 
 ### 完了条件
 
 - 外部サービス応答遅延でUIが長時間固まらない。
 - 巨大ページ取得でメモリを過剰消費しない。
+- 100,000文字超過時にsilent truncateされない。
 
 ---
 
@@ -539,9 +628,9 @@ AI API routeの成功レスポンス・エラーレスポンスに統一的なme
 
 これは偏りが出やすく、一般に推奨されない。
 
-### 対応内容
+### 固定仕様
 
-- 共通 `shuffleArray()` を `src/lib/random.ts` などへ切り出す。
+- 共通 `shuffleArray()` を `src/lib/random.ts` へ切り出す。
 - クイズ開始時のIDシャッフルにFisher-Yatesを使う。
 - session pageの選択肢shuffleも共通関数へ寄せる。
 - ユニットテストを追加する。
@@ -561,17 +650,19 @@ AI API routeの成功レスポンス・エラーレスポンスに統一的なme
 
 React state反映前の競合により、まれに二重保存の余地がある。
 
-### 対応内容
+### 固定仕様
 
 - 回答保存処理を共通関数化する。
 - `useRef` で回答確定済みフラグを持つ。
 - 時間切れ・クリックのどちらから呼んでも1回しか保存しない。
-- 保存失敗時のリトライ方針を決める。
+- 保存失敗時は画面上にエラーを表示し、次の問題へ進ませない。
+- 保存失敗時の自動リトライは実装しない。
 
 ### 完了条件
 
 - 1問につきresultが1件だけ保存される。
 - 時間切れとクリックが同時発生しても二重保存しない。
+- 保存失敗時にユーザーが結果未保存のまま進まない。
 
 ---
 
@@ -581,7 +672,7 @@ React state反映前の競合により、まれに二重保存の余地がある
 
 現状のE2Eはホーム表示とナビゲーション中心で、主要機能を検証できていない。
 
-### 対応内容
+### 固定仕様
 
 Gemini APIをmockし、以下のE2Eを追加する。
 
@@ -614,24 +705,24 @@ E2Eは以下の2系統に分ける。
 - APIキーなしでE2Eが実行できる。
 - 主要ユーザーフローの退行を検出できる。
 - UI操作ベースとDB seedベースの使い分けがdocsにある。
-- CIに入れるか、手動workflowとして実行できる。
 
 ---
 
 ## TASK-306: CIにE2E専用workflowを追加する
 
-### 対応内容
+### 固定仕様
 
-- `.github/workflows/e2e.yml` を追加する。
-- `workflow_dispatch` で手動実行可能にする。
-- 必要に応じてPR label付きの場合のみ実行する。
+- E2Eを必須CIには入れない。
+- `.github/workflows/e2e.yml` を `workflow_dispatch` 専用で追加する。
+- PR label連動は実装しない。
 - Playwright browser installを含める。
-- trace artifactを保存する。
+- trace artifactは失敗時のみ保存する。
 
 ### 完了条件
 
-- E2Eを必要なタイミングでGitHub Actions上から実行できる。
+- E2EをGitHub Actions上から手動実行できる。
 - 失敗時にtraceを確認できる。
+- 通常PRの必須CI時間を増やしていない。
 
 ---
 
@@ -643,8 +734,10 @@ E2Eは以下の2系統に分ける。
 
 今後、model設定、metadata、auth、rate limit情報が増えると保守しづらくなる。
 
-### 対応内容
+### 固定仕様
 
+- TASK-307はPR 5に含める。
+- PR 1にはzod schema化を含めない。
 - zodを採用する。
 - `src/lib/server/schemas/` にrequest schemaを配置する。
 - `generate-quiz` request schemaを定義する。
@@ -668,12 +761,13 @@ PDF/画像をIndexedDBに保存するため、ブラウザquotaに達する可�
 
 現在は保存済みファイル容量表示はあるが、quota推定や警告はない。
 
-### 対応内容
+### 固定仕様
 
 - `navigator.storage.estimate()` を使い、使用量とquotaを表示する。
-- 80%超などで警告する。
-- ファイル一覧でサイズ降順ソートを追加する。
-- 大容量ファイル削除導線を整備する。
+- 使用量がquotaの80%以上の場合、ファイル一覧画面に警告を表示する。
+- ファイル一覧にサイズ降順ソートを追加する。
+- 大容量ファイル削除導線を追加する。
+- storage estimateが取得できないブラウザでは、保存済みファイル合計サイズのみ表示する。
 
 ### 完了条件
 
@@ -690,32 +784,38 @@ PDF/画像をIndexedDBに保存するため、ブラウザquotaに達する可�
 
 README上も、完全バックアップなのかクイズのみなのかが曖昧に読める可能性がある。
 
-### 対応内容
+### 固定仕様
 
 - READMEに「現在のexport対象はクイズのみ」と明記する。
-- 将来の「完全バックアップ」機能を別タスク化する。
-- export形式に `exportType: "quizzes"` を追加するか検討する。
+- PR 5でexport形式に `exportType: "quizzes"` を追加する。
+- 完全バックアップ機能は実装しない。
+- 完全バックアップは別TASKとして扱う。
 
 ### 完了条件
 
 - ユーザーがexport対象を誤解しない。
 - 完全バックアップ未対応であることが明記されている。
+- export JSONに `exportType: "quizzes"` が含まれる。
 
 ---
 
 ## TASK-310: 不要import・設定の整理
 
-### 対応内容
+### 固定仕様
+
+TASK-310では以下を実施する。
 
 - API routeの未使用importを削除する。
-- `allowJs: true` の必要性を見直す。
-- `skipLibCheck: true` の理由をdocsに明記する。
-- ESLintで未使用importをより厳格に検出するか検討する。
+- `src/`, `tests/`, `app/`, `components/`, `lib/` 配下に `.js` / `.jsx` が存在するか確認する。
+- `.js` / `.jsx` が存在しない場合、`allowJs: false` に変更する。
+- `.js` / `.jsx` が存在する場合、`allowJs: true` を維持し、該当ファイル一覧と維持理由を `docs/maintenance.md` に追記する。
+- ESLint強化はこのTASKでは実装しない。別TASKに分離する。
 
 ### 完了条件
 
 - 不要importが残っていない。
 - TypeScript設定の意図がdocsに残っている。
+- `allowJs` の維持または変更理由が明確になっている。
 
 ---
 
@@ -723,16 +823,18 @@ README上も、完全バックアップなのかクイズのみなのかが曖�
 
 ## TASK-401: 間違えた問題だけ復習できるようにする
 
-### 対応内容
+### 固定仕様
 
+- 直近3回の完了セッションを対象に、不正解だったquizIdを抽出する。
 - 結果画面から不正解問題だけ再挑戦できる導線を追加する。
 - `play` 画面に「弱点復習」モードを追加する。
-- 直近N回で間違えた問題を抽出する。
+- 復習対象が0件の場合は「直近3回の完了セッションに不正解問題はありません」と表示する。
 
 ### 完了条件
 
 - 不正解問題だけを再学習できる。
 - 通常クイズと復習クイズが区別できる。
+- 直近3回という対象範囲がUIまたはヘルプ文言で分かる。
 
 ---
 
@@ -742,16 +844,19 @@ README上も、完全バックアップなのかクイズのみなのかが曖�
 
 カテゴリは現在、既存クイズから動的抽出されるだけで、統合・リネーム・削除ができない。
 
-### 対応内容
+### 固定仕様
 
 - カテゴリ一覧画面を追加する。
 - カテゴリ名変更をサポートする。
 - カテゴリ統合をサポートする。
 - 未分類クイズの整理導線を追加する。
+- カテゴリ削除は実装しない。
+- カテゴリ統合時は、統合元カテゴリのクイズを統合先カテゴリへ更新する。
 
 ### 完了条件
 
 - クイズ数が増えてもカテゴリを整理できる。
+- カテゴリ統合でクイズが削除されない。
 
 ---
 
@@ -761,7 +866,7 @@ README上も、完全バックアップなのかクイズのみなのかが曖�
 
 単一ファイル作成と複数ファイル作成で、生成・編集・保存・品質チェック処理が重複している。
 
-### 対応内容
+### 固定仕様
 
 - 生成結果レビューUIを共通コンポーネント化する。
 - 保存前品質チェックを共通hook化する。
@@ -783,15 +888,18 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 
 現在は不足警告に留まり、不足分だけ再生成する導線が弱い。
 
-### 対応内容
+### 固定仕様
 
 - 不足分だけ追加生成するボタンを追加する。
-- 既存生成済み問題と重複しないよう、プロンプトに既存問題を渡すか、保存前に重複除外する。
-- 再生成回数上限を設ける。
+- 不足分の再生成は最大2回までとする。
+- 重複判定は既存のduplicate key生成ロジックを使う。
+- 2回再生成しても不足する場合は、保存可能な件数で続行する。
+- 保存可能な件数で続行する場合、ユーザーに不足件数を表示する。
 
 ### 完了条件
 
 - 指定数に満たない場合に、ユーザーが不足分を補いやすい。
+- 最大再生成回数を超えて無限に生成し続けない。
 
 ---
 
@@ -818,8 +926,8 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 
 - TASK-101
 - TASK-102
-- TASK-103 の短期対策
-- TASK-205 のうち `modelId` / `fallbackUsed` の最小meta対応
+- TASK-103
+- TASK-205 のうち `modelId` / `fallbackUsed` のtop-level optional field追加のみ
 
 目的:
 
@@ -827,6 +935,14 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 - Thinking前提の設定へ更新する。
 - 公開デプロイ時のGemini APIコストリスクを放置しない。
 - fallback利用を後続タスクで追跡できるようにする。
+
+PR 1で実施しないこと:
+
+- Interactions API移行
+- `{ data, meta }` 形式への全面移行
+- zod schema化
+- `/api/fetch-url` 実装
+- DB v3 migration
 
 ## PR 2: PDF 20MB統一・プライバシー文言修正
 
@@ -839,6 +955,12 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 
 - PDF上限の矛盾を解消する。
 - 外部送信説明を正確化する。
+
+PR 2で実施しないこと:
+
+- Gemini Files API対応
+- AI API認証方式の変更
+- URL取得方式変更
 
 ## PR 3: URL取得方式統一
 
@@ -853,6 +975,12 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 - URL取得の実装とdocsを一致させる。
 - URL取得を安全・安定にする。
 
+PR 3で実施しないこと:
+
+- E2E workflow追加
+- Geminiモデル設定変更
+- DB v3 migration
+
 ## PR 4: 解析状態 + ファイル保存/解析分離 + DB v3
 
 対象タスク:
@@ -866,17 +994,33 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 - ファイル保存とAI解析を分離する。
 - 既存IndexedDBデータの互換性を維持する。
 
-## PR 5: 生成メタデータ + APIレスポンスmeta統一
+PR 4で実施しないこと:
+
+- Quiz生成メタデータ保存
+- `{ data, meta }` 形式への全面移行
+- E2E workflow追加
+
+## PR 5: 生成メタデータ + APIレスポンスmeta統一 + zod schema化
 
 対象タスク:
 
 - TASK-203
 - TASK-205 の残り
+- TASK-307
+- TASK-309
 
 目的:
 
 - AI生成物の追跡性を上げる。
 - 生成モデル、fallback有無、生成条件を保存できるようにする。
+- API request/responseの形式を統一する。
+- export対象がクイズのみであることを明確化する。
+
+PR 5で実施しないこと:
+
+- prompt全文保存
+- payload全文保存
+- 完全バックアップ機能
 
 ## PR 6: テスト/E2E強化
 
@@ -888,6 +1032,37 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 目的:
 
 - 主要ユーザーフローの退行検出を可能にする。
+
+PR 6で実施しないこと:
+
+- E2Eの必須CI化
+- PR label連動
+
+## PR 7: 保守性・小規模品質改善
+
+対象タスク:
+
+- TASK-303
+- TASK-304
+- TASK-308
+- TASK-310
+
+目的:
+
+- ランダム化、回答保存、容量管理、TypeScript設定の品質を上げる。
+
+## PR 8: UX・学習体験改善
+
+対象タスク:
+
+- TASK-401
+- TASK-402
+- TASK-403
+- TASK-404
+
+目的:
+
+- 復習、カテゴリ管理、画面共通化、再生成導線を整備する。
 
 ---
 
