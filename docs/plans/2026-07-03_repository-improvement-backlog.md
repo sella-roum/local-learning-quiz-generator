@@ -172,13 +172,36 @@ PR 1では以下のみ実施する。
   - `fallbackUsed?: boolean`
 - 正式なレスポンス形式統一はPR 5で実施する。
 
+### fallback発動条件
+
+PR 1ではfallbackの発動条件を以下に固定する。
+
+- 429 / quota / rate limit系ではfallbackを試行する。
+- 5xx / network / timeout系ではfallbackを試行する。
+- Gemini応答のJSON parse失敗ではfallbackを試行する。
+- 413 / payload too large系ではfallbackしない。
+- 入力validation errorではfallbackしない。
+- fallbackは最大1回のみ試行する。
+- fallbackも失敗した場合は、fallback側の失敗を含むエラーを返す。
+
+### `modelId` / `fallbackUsed` の扱い
+
+PR 1では `modelId` / `fallbackUsed` は成功レスポンスにのみ追加する。
+
+- Primary成功時: `modelId: "gemini-3.5-flash"`, `fallbackUsed: false`
+- Fallback成功時: `modelId: "gemini-3.1-flash-lite"`, `fallbackUsed: true`
+- Primary失敗後fallbackも失敗した場合、エラーレスポンスのmeta統一はPR 5で扱う。
+- PR 1ではエラーレスポンスに `modelId` / `fallbackUsed` を追加しない。
+
 ### 完了条件
 
 - `gemini-2.0-flash` がデフォルト設定として残っていない。
 - `gemini-2.5-flash-preview-04-17` がデフォルト設定として残っていない。
 - README / `.env.example` / 実装デフォルトが一致している。
-- APIレスポンスで実際に使った `modelId` が確認できる。
-- fallback使用時に `fallbackUsed: true` が返る。
+- Primary成功時に `modelId: "gemini-3.5-flash"`, `fallbackUsed: false` が返る。
+- fallback成功時に `modelId: "gemini-3.1-flash-lite"`, `fallbackUsed: true` が返る。
+- 413 / validation errorでfallbackしない。
+- fallbackは最大1回のみである。
 - `npm run check` が成功する。
 
 ---
@@ -252,10 +275,15 @@ PR 1では `APP_ACCESS_TOKEN` による簡易トークンチェックを実装�
 - サーバーが401 `UNAUTHORIZED` を返した場合のみ、Token入力モーダルを表示する。
 - 401時は保存済みtokenが誤っている可能性があるため、モーダル上で再入力できるようにする。
 - 401時に保存済みtokenを自動削除しない。再入力が成功した場合のみ新しいtokenで上書きする。
+- 401後のToken再入力に成功しても、元のAI APIリクエストは自動再実行しない。
+- Token再入力後は、ユーザーに再度、解析または生成ボタンを押してもらう。
 - サーバーが503 `CONFIGURATION_REQUIRED` を返した場合はToken入力欄を表示しない。
 - 503時は「サーバー側のAPP_ACCESS_TOKENが未設定です。管理者またはデプロイ設定を確認してください」と表示する。
 - 設定画面の新設はPR 1では行わない。
 - AI API routeは、`APP_ACCESS_TOKEN` が設定されている場合、header不一致なら401を返す。
+- `APP_ACCESS_TOKEN` はtrim後の非空文字列のみ有効設定として扱う。
+- `APP_ACCESS_TOKEN` が空文字または空白のみの場合は未設定扱いとする。
+- `X-App-Access-Token` もtrimして比較する。
 - 本番環境で `APP_ACCESS_TOKEN` が未設定の場合、AI API routeは503 `CONFIGURATION_REQUIRED` を返す。
 - 本番判定は `process.env.NODE_ENV === "production"` とする。
 - Vercel preview環境もNext.js実行時はproduction buildになるため、`APP_ACCESS_TOKEN` 未設定なら503を返す。
@@ -291,7 +319,10 @@ URL取得API `/api/fetch-url` はPR 3で新規実装するため、PR 3の時点
 - token保存済みの場合のみ `X-App-Access-Token` headerが付与される。
 - token未保存でも初回AI API呼び出しが行われる。
 - 401時のみToken入力モーダルが表示される。
+- Token再入力後に元リクエストが自動再実行されない。
 - 503時はToken入力欄を表示せず、管理者向け設定エラーとして表示される。
+- `APP_ACCESS_TOKEN` と `X-App-Access-Token` がtrim比較される。
+- 空文字または空白のみの `APP_ACCESS_TOKEN` は未設定扱いになる。
 - 開発環境で `APP_ACCESS_TOKEN` 未設定の場合、token未保存でもAI APIが利用できる。
 - localStorage keyが `local-learning-quiz-generator:app-access-token` で統一されている。
 - 本番判定が `process.env.NODE_ENV === "production"` で統一されている。
@@ -373,6 +404,8 @@ README / `docs/security-and-privacy.md` / UIの文言を以下の趣旨へ統一
 PR 3ではサーバーAPI方式を採用する。
 
 - `/api/fetch-url` を実装する。
+- `/api/fetch-url` はNode.js runtimeで実装する。
+- Edge runtimeはDNS解決やtimeout制御の制約があるため採用しない。
 - クライアント直fetch方式は採用しない。
 - 既存のクライアント直fetch実装は削除する。
 - URL取得は必ずアプリAPI route経由に統一する。
@@ -383,11 +416,17 @@ PR 3ではサーバーAPI方式を採用する。
 - Jina Reader側の安全対策には依存しない。
 - `validateTargetUrl(rawUrl: string)` でURL validationを行う。
 - `validateTargetUrl()` は正規化済みの対象URL文字列を返す。
+- `validateTargetUrl()` は不正URLの場合にtyped errorをthrowする。
+- API route側でtyped errorをcatchし、400 `URL_VALIDATION_ERROR` を返す。
+- private/localhost拒否も400 `URL_VALIDATION_ERROR` とする。
 - `https://r.jina.ai/` で始まる入力の拒否は `validateTargetUrl()` で行う。
 - 対象URLをJina Readerへ渡すURL生成は `buildJinaReaderUrl(validatedTargetUrl: string)` の専用関数に切り出す。
 - `buildJinaReaderUrl()` はvalidation済みURLのみを受け取る。
 - `buildJinaReaderUrl()` はURL validation、fetch、DNS解決を行わない。
 - `buildJinaReaderUrl()` では二重prefixを禁止する。
+- Jina Reader URLの具体フォーマットは、PR 3実装時に既存実装または最新仕様を確認して固定する。
+- 確認したJina Reader URLフォーマットは `buildJinaReaderUrl()` の単体テストに明記する。
+- `buildJinaReaderUrl()` のテストには、通常URL、日本語URL、query付きURL、すでにJina Reader URLの入力拒否を含める。
 - クライアントはJina Readerを直接呼ばない。
 - DNS解決は対象URL本文取得のためではなく、SSRF緩和のvalidation目的でのみ行う。
 - DNS解決で得たIPに対してHTTP fetchしてはならない。
@@ -399,14 +438,17 @@ PR 3ではサーバーAPI方式を採用する。
 - docsと実装でURL取得方式が一致している。
 - URL取得にtimeoutがある。
 - `http:` / `https:` 以外を拒否する。
+- 不正URL時に400 `URL_VALIDATION_ERROR` を返す。
 - 取得本文の最大サイズを超えた場合に明確なエラーを返す。
 - クライアントから `https://r.jina.ai/` を直接fetchしていない。
 - `/api/fetch-url` が対象URLを直接fetchしていない。
+- `/api/fetch-url` がNode.js runtimeで動く。
 - Jina Reader URL生成が専用関数に分離されている。
 - URL validationが `validateTargetUrl()` に分離されている。
 - `validateTargetUrl()` と `buildJinaReaderUrl()` の責務が混在していない。
 - 二重prefixを作らないテストがある。
 - Jina Reader URLが入力された場合に拒否するテストがある。
+- 通常URL、日本語URL、query付きURLのJina Reader URL生成テストがある。
 
 ---
 
@@ -427,7 +469,9 @@ PR 4では以下を実装する。
 - 解析開始時は `analysisStatus: "pending"` とする。
 - 解析開始時は `analysisStartedAt` を保存する。
 - 解析開始時は `analysisPromptVersion: "keyword-summary-v1"` を保存する。
+- 解析開始時は `analysisError` をクリアする。
 - 成功時は `analysisStatus: "success"` とし、`analyzedAt` を保存する。
+- 成功時は `analysisError` をクリアする。
 - 失敗時は `analysisStatus: "failed"` とし、`analysisError` を保存する。
 - 失敗時のみ「再解析」ボタンを表示する。
 - 手動解析モードのON/OFF設定は実装しない。
@@ -435,6 +479,33 @@ PR 4では以下を実装する。
 - `analysisStatus: "pending"` かつ `analysisStartedAt` から10分以上経過したファイルは、一覧表示時に「解析中断」として扱う。
 - 解析中断状態では「再解析」ボタンを表示する。
 - 解析中断状態を表示するために、新しいstatus値は追加しない。保存値は `pending` のまま、UI表示上だけ「解析中断」とする。
+- 解析中断判定はクライアント現在時刻で行う。
+- テストでは現在時刻を固定して判定する。
+- `analysisStatus: "failed"` または解析中断状態のファイルからのクイズ生成は許可する。
+- ただし、生成前に警告を表示し、ユーザー確認後に続行する。
+
+### 再解析時の更新ルール
+
+再解析開始時:
+
+- `analysisStatus` を `pending` に更新する。
+- `analysisStartedAt` を現在時刻で上書きする。
+- `analysisPromptVersion` を現在の解析prompt versionで上書きする。
+- `analysisError` をクリアする。
+- `analyzedAt` は成功時まで更新しない。
+
+再解析成功時:
+
+- `analysisStatus` を `success` に更新する。
+- `analyzedAt` を現在時刻で保存する。
+- `analysisError` をクリアする。
+- `analysisModel` を実際に使用したモデルで保存する。
+
+再解析失敗時:
+
+- `analysisStatus` を `failed` に更新する。
+- `analysisError` を保存する。
+- `analyzedAt` は更新しない。
 
 ### 追加フィールド
 
@@ -447,12 +518,11 @@ PR 4では以下を実装する。
 - `analysisStartedAt?: Date`
 - `analyzedAt?: Date`
 
-### Date保存 / export / import方針
+### Date保存方針
 
 - `analysisStartedAt` / `analyzedAt` / `generatedAt` はIndexedDB上ではDateとして保存する。
-- export時はISO stringへ変換する。
-- import時はISO stringをDateへ復元する。
-- Date復元に失敗した場合、該当日時フィールドは未設定として扱い、import自体は失敗させない。
+- PR 4時点ではFileItemをexport対象にしないため、`analysisStartedAt` / `analyzedAt` / `analysisPromptVersion` はexportしない。
+- FileItemを含む完全バックアップを実装する場合は別TASKで扱う。
 
 ### 完了条件
 
@@ -460,9 +530,10 @@ PR 4では以下を実装する。
 - 解析失敗ファイルを一覧で識別できる。
 - 解析中断ファイルを一覧で識別できる。
 - 再解析できる。
+- 再解析開始時に `analysisError` がクリアされる。
+- 再解析成功時に `analysisModel` / `analyzedAt` が更新される。
 - `analysisPromptVersion: "keyword-summary-v1"` が保存される。
-- 解析失敗ファイルからクイズ生成する場合、明確な警告が出る。
-- 解析中断ファイルからクイズ生成する場合、明確な警告が出る。
+- 解析失敗/中断ファイルからクイズ生成する場合、警告とユーザー確認が出る。
 - AI API一時障害があってもファイル保存はできる。
 
 ---
@@ -514,6 +585,17 @@ PR 4では以下を実装する。
 - PR 5では正式に `{ data, meta }` 形式へ移行する。
 - PR 5では既存フロントをすべて新形式へ対応させる。
 
+### export / import方針
+
+PR 5時点のexport対象はQuizのみとする。
+
+- FileItemはexport対象外とする。
+- `analysisStartedAt` / `analyzedAt` / `analysisPromptVersion` はexportしない。
+- Quizの `generatedAt` はexport時にISO stringへ変換する。
+- import時はQuizの `generatedAt` のISO stringをDateへ復元する。
+- Date復元に失敗した場合、`generatedAt` は未設定として扱い、import自体は失敗させない。
+- 完全バックアップでFileItemをexport対象にする場合は、別TASKで扱う。
+
 ### DB version運用
 
 - PR 4でDB version 3を追加する。
@@ -529,6 +611,9 @@ PR 4では以下を実装する。
 - 新規生成クイズに `generationPromptVersion: "quiz-generation-v1"` が保存される。
 - keyword/summary extractionのprompt versionはFileItemの `analysisPromptVersion` に保存される。
 - prompt全文やpayload全文がQuiz metadataに保存されていない。
+- Quiz exportに `generatedAt` がISO stringとして含まれる。
+- Quiz import時に `generatedAt` がDateへ復元される。
+- FileItemがexport対象外であることがREADMEに明記されている。
 - 既存データは壊れない。
 - DB version update方針がdocsに追記されている。
 
@@ -574,7 +659,7 @@ PR 4では以下を実装する。
 - version 3追加後も既存クイズ・履歴が表示できる。
 - 新規フィールド未設定でもUIが落ちない。
 - export/importがv2相当データとv3相当データを扱える。
-- Date型フィールドのexport/import方針が実装されている。
+- Date型フィールドの保存方針が実装されている。
 - migration失敗時に既存データを破壊しない。
 - migrationに関するユニット/統合テスト方針がある。
 
@@ -690,7 +775,8 @@ DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装�
 - Content-Length判定はJina ReaderレスポンスのContent-Lengthを対象とする。
 - 対象URLの元レスポンスContent-Lengthは、アプリサーバーでは直接取得しない。
 - Jina ReaderレスポンスのContent-Lengthが取得できる場合、`Content-Length > 400_000` bytes なら本文取得前に `URL_CONTENT_TOO_LARGE` を返す。
-- Jina ReaderレスポンスのContent-Lengthが取得できない場合は、本文読み取り後に100,000文字を超えた時点で `URL_CONTENT_TOO_LARGE` を返す。
+- Jina ReaderレスポンスのContent-Lengthが取得できない場合は、可能な限りstreamで読み取り、100,000文字を超えた時点で読み取りを中断し、`URL_CONTENT_TOO_LARGE` を返す。
+- runtime都合でstream中断が難しい場合は、PR本文に理由を明記し、取得後判定とする。
 - timeout時は `URL_FETCH_TIMEOUT` としてエラー表示する。
 - 取得失敗時は `URL_FETCH_FAILED` としてエラー表示する。
 
@@ -701,6 +787,7 @@ DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装�
 - 100,000文字超過時にsilent truncateされない。
 - Jina Readerレスポンスの `Content-Length > 400_000` bytes の場合、本文取得前に拒否される。
 - 対象URLの元レスポンスContent-Lengthを直接取得していない。
+- stream中断を実装しない場合、PR本文に理由が明記されている。
 
 ---
 
@@ -740,13 +827,16 @@ React state反映前の競合により、まれに二重保存の余地がある
 - `useRef` で回答確定済みフラグを持つ。
 - 時間切れ・クリックのどちらから呼んでも1回しか保存しない。
 - 保存失敗時は画面上にエラーを表示し、次の問題へ進ませない。
-- 保存失敗時の自動リトライは実装しない。
+- 保存失敗時は「再保存」ボタンを表示する。
+- 自動リトライは実装しない。
+- 再保存成功時のみ次の問題へ進める。
 
 ### 完了条件
 
 - 1問につきresultが1件だけ保存される。
 - 時間切れとクリックが同時発生しても二重保存しない。
 - 保存失敗時にユーザーが結果未保存のまま進まない。
+- 保存失敗時に手動再保存できる。
 
 ---
 
@@ -784,11 +874,18 @@ E2Eは以下の2系統に分ける。
 - IndexedDBにテスト用クイズ・セッションデータをseedする。
 - プレイ画面、結果画面、import/exportなど、AI APIに依存しない画面を高速に検証する。
 
+### Token扱い
+
+- E2Eでは原則 `APP_ACCESS_TOKEN` を未設定にし、development/test環境としてtoken不要で実行する。
+- production buildでE2Eする場合は、test用 `APP_ACCESS_TOKEN` を設定し、localStorageに同じtokenをseedする。
+- API routeを `page.route()` でmockする場合でも、tokenあり/なしのどちらを検証しているかをテスト名に明記する。
+
 ### 完了条件
 
 - APIキーなしでE2Eが実行できる。
 - 主要ユーザーフローの退行を検出できる。
 - UI操作ベースとDB seedベースの使い分けがdocsにある。
+- E2Eでのtoken扱いがREADMEまたはテストコメントに明記されている。
 
 ---
 
@@ -828,12 +925,16 @@ E2Eは以下の2系統に分ける。
 - `extract-keywords-summary` request schemaを定義する。
 - validation errorは `VALIDATION_ERROR` で統一する。
 - zod追加によるserver dependency増加を許容する。
+- zod schemaでrequest bodyの構造・型・必須項目を検証する。
+- ビジネスルール上の上限値チェックは既存の `AI_INPUT_LIMITS` を参照するrefineとしてschemaに含める。
+- API route内にはschema parse後の業務処理のみ残す。
 
 ### 完了条件
 
 - API routeで手書きvalidationが減っている。
 - 不正入力時のエラー形式が統一されている。
 - schemaがAPI routeから分離されている。
+- `AI_INPUT_LIMITS` とschema validationの上限値が二重管理されていない。
 
 ---
 
@@ -849,6 +950,8 @@ PDF/画像をIndexedDBに保存するため、ブラウザquotaに達する可�
 
 - `navigator.storage.estimate()` を使い、使用量とquotaを表示する。
 - 使用量がquotaの80%以上の場合、ファイル一覧画面に警告を表示する。
+- quotaまたはusageのどちらかが取得できない場合、80%警告は表示しない。
+- quotaまたはusageのどちらかが取得できない場合、保存済みファイル合計サイズのみ表示する。
 - ファイル一覧にサイズ降順ソートを追加する。
 - 大容量ファイル削除導線を追加する。
 - storage estimateが取得できないブラウザでは、保存済みファイル合計サイズのみ表示する。
@@ -856,6 +959,8 @@ PDF/画像をIndexedDBに保存するため、ブラウザquotaに達する可�
 ### 完了条件
 
 - ユーザーがストレージ逼迫を事前に把握できる。
+- quota/usageが取れる場合のみ80%警告が表示される。
+- quota/usageが不完全な場合は保存済みファイル合計サイズのみ表示される。
 - 大容量ファイルを特定しやすい。
 
 ---
@@ -872,6 +977,12 @@ README上も、完全バックアップなのかクイズのみなのかが曖�
 
 - READMEに「現在のexport対象はクイズのみ」と明記する。
 - PR 5でexport形式に `exportType: "quizzes"` を追加する。
+- PR 5時点のexport対象はQuizのみとする。
+- FileItemはexport対象外とする。
+- FileItemの `analysisStartedAt` / `analyzedAt` / `analysisPromptVersion` はexportしない。
+- Quizの `generatedAt` はexport時にISO stringへ変換する。
+- import時はQuizの `generatedAt` をDateへ復元する。
+- Date復元に失敗した場合、`generatedAt` は未設定として扱い、import自体は失敗させない。
 - 完全バックアップ機能は実装しない。
 - 完全バックアップは別TASKとして扱う。
 
@@ -880,6 +991,8 @@ README上も、完全バックアップなのかクイズのみなのかが曖�
 - ユーザーがexport対象を誤解しない。
 - 完全バックアップ未対応であることが明記されている。
 - export JSONに `exportType: "quizzes"` が含まれる。
+- FileItemがexportされない。
+- Quizの `generatedAt` がexport/importで維持される。
 
 ---
 
@@ -1084,6 +1197,7 @@ PR 4で実施しないこと:
 - Quiz生成メタデータ保存
 - `{ data, meta }` 形式への全面移行
 - E2E workflow追加
+- FileItemを含む完全バックアップ
 
 ## PR 5: 生成メタデータ + APIレスポンスmeta統一 + zod schema化
 
@@ -1105,6 +1219,7 @@ PR 5で実施しないこと:
 
 - prompt全文保存
 - payload全文保存
+- FileItem export
 - 完全バックアップ機能
 
 DB version方針:
