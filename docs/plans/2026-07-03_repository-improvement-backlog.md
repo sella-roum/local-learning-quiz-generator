@@ -248,8 +248,14 @@ PR 1では `APP_ACCESS_TOKEN` による簡易トークンチェックを実装�
 - クライアントは `X-App-Access-Token` headerでトークンを送る。
 - `NEXT_PUBLIC_APP_ACCESS_TOKEN` は使用禁止とする。
 - トークンはユーザーが初回利用時に入力し、localStorageに保存する。
+- localStorage keyは `local-learning-quiz-generator:app-access-token` とする。
+- Token入力UIは、AI API呼び出し時に401または503を受けた場合に表示するモーダルとして実装する。
+- 設定画面の新設はPR 1では行わない。
+- 401を受けた場合は保存済みtokenが誤っている可能性があるため、モーダル上で再入力できるようにする。
 - AI API routeは、`APP_ACCESS_TOKEN` が設定されている場合、header不一致なら401を返す。
 - 本番環境で `APP_ACCESS_TOKEN` が未設定の場合、AI API routeは503 `CONFIGURATION_REQUIRED` を返す。
+- 本番判定は `process.env.NODE_ENV === "production"` とする。
+- Vercel preview環境もNext.js実行時はproduction buildになるため、`APP_ACCESS_TOKEN` 未設定なら503を返す。
 - 開発環境では `APP_ACCESS_TOKEN` 未設定でも許可する。
 
 ### 対象API route
@@ -279,6 +285,9 @@ URL取得API `/api/fetch-url` はPR 3で新規実装するため、PR 3の時点
 
 - PR 1で `APP_ACCESS_TOKEN` チェックが実装されている。
 - `NEXT_PUBLIC_APP_ACCESS_TOKEN` が追加されていない。
+- Token入力UIが401/503時のモーダルとして実装されている。
+- localStorage keyが `local-learning-quiz-generator:app-access-token` で統一されている。
+- 本番判定が `process.env.NODE_ENV === "production"` で統一されている。
 - 本番環境で `APP_ACCESS_TOKEN` 未設定の場合、AI API routeが503を返す。
 - token不一致時に401を返す。
 - 401/413/429/502/503のユーザー向けエラー表示が整備されている。
@@ -455,6 +464,13 @@ PR 4では以下を実装する。
 - PR 5では正式に `{ data, meta }` 形式へ移行する。
 - PR 5では既存フロントをすべて新形式へ対応させる。
 
+### DB version運用
+
+- PR 4でDB version 3を追加する。
+- PR 5で追加するQuiz metadataは、DB indexに追加しない限りversion 3のまま扱う。
+- PR 5で新しいindexを追加する場合のみversion 4へ上げる。
+- PR 5でversion 4へ上げる場合も、PR 4と同じ非破壊migrationルールを適用する。
+
 ### 完了条件
 
 - 新規生成クイズに生成モデルが保存される。
@@ -482,6 +498,14 @@ PR 4では以下を実装する。
 - 既存ファイルは `analysisStatus` 未設定として扱い、UI側で「旧データ」として安全に表示できるようにする。
 - 既存クイズは `generationModel` 未設定でも表示・プレイ・exportできるようにする。
 - migration policyを `docs/data-model.md` に追記する。
+
+### DB version運用
+
+- PR 4ではDB version 3を追加する。
+- PR 4ではFileItemの解析状態追加をversion 3で扱う。
+- PR 5でQuiz metadataを追加する場合、DB indexを追加しない限りversion 3のまま扱う。
+- PR 5で新しいindexを追加する場合のみversion 4へ上げる。
+- version 4を追加する場合も、既存record削除・必須フィールド追加は禁止する。
 
 ### migrationで禁止すること
 
@@ -943,6 +967,7 @@ PR 1で実施しないこと:
 - zod schema化
 - `/api/fetch-url` 実装
 - DB v3 migration
+- 設定画面の新設
 
 ## PR 2: PDF 20MB統一・プライバシー文言修正
 
@@ -1021,6 +1046,13 @@ PR 5で実施しないこと:
 - prompt全文保存
 - payload全文保存
 - 完全バックアップ機能
+
+DB version方針:
+
+- PR 4で追加したversion 3を基本的に維持する。
+- PR 5でQuiz metadataをDB indexへ追加しない場合、version 3のまま扱う。
+- PR 5で新しいindexを追加する場合のみversion 4へ上げる。
+- version 4へ上げる場合も、既存record削除・必須フィールド追加は禁止する。
 
 ## PR 6: テスト/E2E強化
 
