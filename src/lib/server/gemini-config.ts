@@ -1,5 +1,5 @@
-const DEFAULT_PRIMARY_MODEL = "gemini-2.5-flash-preview-04-17";
-const DEFAULT_FALLBACK_MODEL = "gemini-2.0-flash";
+const DEFAULT_PRIMARY_MODEL = "gemini-3.5-flash";
+const DEFAULT_FALLBACK_MODEL = "gemini-3.1-flash-lite";
 const DEFAULT_THINKING_BUDGET = 24576;
 
 export interface GeminiModelConfig {
@@ -16,7 +16,7 @@ function readOptionalEnv(name: string): string | undefined {
 
 function parseBooleanEnv(
   value: string | undefined,
-  defaultValue: boolean
+  defaultValue: boolean,
 ): boolean {
   if (value === undefined) {
     return defaultValue;
@@ -37,7 +37,7 @@ function parseBooleanEnv(
 
 function parsePositiveIntegerEnv(
   value: string | undefined,
-  defaultValue: number
+  defaultValue: number,
 ): number {
   if (value === undefined) {
     return defaultValue;
@@ -61,7 +61,9 @@ function parsePositiveIntegerEnv(
 function supportsThinking(modelId: string): boolean {
   const normalized = modelId.toLowerCase();
   return (
-    normalized.startsWith("gemini-2.5") || normalized.includes("thinking")
+    normalized.startsWith("gemini-3") ||
+    normalized.startsWith("gemini-2.5") ||
+    normalized.includes("thinking")
   );
 }
 
@@ -72,17 +74,17 @@ export function getGeminiModelConfig(): GeminiModelConfig {
     readOptionalEnv("GEMINI_FALLBACK_MODEL") ?? DEFAULT_FALLBACK_MODEL;
   const enableThinking = parseBooleanEnv(
     process.env.GEMINI_ENABLE_THINKING,
-    true
+    true,
   );
   const rawThinkingBudget = parsePositiveIntegerEnv(
     process.env.GEMINI_THINKING_BUDGET,
-    DEFAULT_THINKING_BUDGET
+    DEFAULT_THINKING_BUDGET,
   );
   const thinkingBudget =
     rawThinkingBudget < 1024 ? DEFAULT_THINKING_BUDGET : rawThinkingBudget;
 
   const modelIdsToTry = Array.from(
-    new Set([primaryModel, fallbackModel].filter(Boolean))
+    new Set([primaryModel, fallbackModel].filter(Boolean)),
   );
   const thinkingModelIds =
     enableThinking && supportsThinking(primaryModel) ? [primaryModel] : [];

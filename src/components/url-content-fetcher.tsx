@@ -16,7 +16,7 @@ import { assertTextWithinLimit, AI_INPUT_LIMITS } from "@/lib/limits";
 
 interface UrlContentFetcherProps {
   onFetchComplete: (fileItem?: FileItem) => void;
-  onError: (error: string) => void;
+  onError: (error: string, err?: unknown) => void;
 }
 
 export function UrlContentFetcher({
@@ -122,7 +122,8 @@ export function UrlContentFetcher({
       onError(
         error instanceof Error
           ? error.message
-          : "Webページの取得中にエラーが発生しました"
+          : "Webページの取得中にエラーが発生しました",
+        error
       );
       onFetchComplete(); // エラー時も完了を通知
     } finally {

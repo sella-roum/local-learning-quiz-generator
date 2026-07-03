@@ -4,12 +4,22 @@
 
 ### Local (IndexedDB)
 
-The following data is stored exclusively in the browser's IndexedDB and is never sent to any server:
+The following data is stored exclusively in the browser's IndexedDB:
 
 - Uploaded file contents (as Blobs)
 - Generated quizzes
 - Quiz play results and session history
 - Application preferences
+
+**External transmission during AI processing:**
+When analyzing files or generating quizzes, the file content is sent from the browser through the application's API route to the Google Gemini API. The application server does not permanently store the transmitted content.
+
+| File Type | How it is Sent |
+|---|---|
+| Text (.txt) | Text content is sent to Gemini for keyword extraction and quiz generation |
+| PDF (.pdf) | The entire PDF is base64-encoded and sent as `inlineData` to Gemini |
+| Image (.jpg, .jpeg, .png) | The image is base64-encoded and sent as `inlineData` to Gemini |
+| URL content | Fetched page text is sent to Gemini via the same process as text files |
 
 ### Environment (Server-side)
 
@@ -17,6 +27,7 @@ The following data exists only in environment variables on the server:
 
 - `GEMINI_API_KEY` — API key for Google Gemini
 - `FRONTEND_URL` — CORS origin configuration
+- `APP_ACCESS_TOKEN` — Optional access token for API route protection
 - Model configuration options
 
 ## External Data Transmission
@@ -61,6 +72,17 @@ PDF files are sent directly to the Gemini API as `application/pdf` inlineData. N
 - It is never logged
 - It is never committed to the repository
 
+## APP_ACCESS_TOKEN (API Route Protection)
+
+The application supports optional shared-secret protection for AI API routes:
+
+- `APP_ACCESS_TOKEN` environment variable controls access to `/api/generate-quiz` and `/api/extract-keywords-summary`
+- In production: if `APP_ACCESS_TOKEN` is not set, routes return 503 `CONFIGURATION_REQUIRED`
+- If set, requests must include a matching `X-App-Access-Token` header, otherwise 401 `UNAUTHORIZED` is returned
+- In development, no token is required if `APP_ACCESS_TOKEN` is not set
+- The client stores the token in `localStorage` and prompts the user if a 401 is received
+- This is a shared-secret mechanism suitable for personal use or limited sharing, not for public-facing multi-user deployments
+
 ## Production Logging Policy
 
 In production (`NODE_ENV === "production"`):
@@ -90,3 +112,4 @@ See `AGENTS.md` for the full logging policy.
 - [x] Production logging avoids sensitive content
 - [x] External API usage is documented in UI
 - [x] PDF direct-send policy is documented
+- [x] APP_ACCESS_TOKEN protection available for production deployments

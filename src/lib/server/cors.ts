@@ -21,7 +21,7 @@ export function setCorsHeaders(
   );
   response.headers.set(
     "Access-Control-Allow-Headers",
-    "Content-Type, Authorization"
+    "Content-Type, Authorization, X-App-Access-Token"
   );
   return response;
 }

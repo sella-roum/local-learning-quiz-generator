@@ -14,7 +14,7 @@ import { PrivacyNotice } from "@/components/privacy-notice";
 
 interface FileUploadProps {
   onUploadComplete: (fileItem?: FileItem) => void;
-  onError: (error: string) => void;
+  onError: (error: string, err?: unknown) => void;
 }
 
 // FileUpload コンポーネントを forwardRef でラップ
@@ -115,7 +115,8 @@ export const FileUpload = forwardRef<HTMLDivElement, FileUploadProps>(
         onError(
           error instanceof Error
             ? error.message
-            : "ファイルアップロード中にエラーが発生しました"
+            : "ファイルアップロード中にエラーが発生しました",
+          error
         );
         onUploadComplete(); // エラー時も完了を通知
       } finally {

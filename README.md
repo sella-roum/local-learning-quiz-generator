@@ -54,8 +54,9 @@ A web application that automatically creates 4-choice quizzes from local text, i
 PDF files are **not** parsed locally. They are sent directly to the Gemini API as `application/pdf` inlineData. This means:
 - PDF content always leaves your browser
 - Do not upload confidential or sensitive PDFs
-- Maximum PDF file size (upload limit): 14MB pre-base64 (post-base64 fits within Gemini's ~20MB per-request inline limit)
-- The 14MB pre-base64 limit is enforced by the app UI; the Gemini API's inline data limit is approximately 20MB after base64 encoding
+- Maximum PDF file size (upload limit): 20MB pre-base64
+- 20MB is the app-enforced upload limit. When a 20MB PDF is base64-encoded and sent as inlineData, the actual request payload may exceed 20MB. This is **not** a guarantee that Gemini's inline data limit will always be satisfied.
+- If you consistently encounter payload size errors with large PDFs, consider using smaller files or wait for Gemini Files API support.
 
 ### File Deletion Policy
 
@@ -63,12 +64,21 @@ When a file is deleted from IndexedDB, quizzes that were generated from that fil
 
 ## Data Storage
 
-All data is stored locally in your browser's IndexedDB:
+**Local storage (IndexedDB):**
 - Uploaded file contents (as Blobs)
 - Generated quizzes
 - Quiz play results and session history
 
-No data is stored on external servers. The external APIs (Gemini, Jina Reader) process data in transit but do not retain it.
+All of the above are stored in your browser's IndexedDB and are not retained on the application server.
+
+**External transmission during AI processing:**
+- When analyzing files or generating quizzes, the file content is sent from your browser through the application's API route to the **Google Gemini API**.
+- The application server does not permanently store the transmitted content.
+- For **text files**: the text content is sent to Gemini for keyword extraction and quiz generation.
+- For **PDF files**: the entire PDF is base64-encoded and sent as `inlineData` to Gemini.
+- For **image files**: the image is base64-encoded and sent as `inlineData` to Gemini.
+- For **URL content**: the fetched page text is sent to Gemini via the same process as text files.
+- **Jina Reader** (`r.jina.ai`): When fetching URL content, the URL and page content are sent to this external service.
 
 ## Local Development
 
@@ -95,14 +105,33 @@ cp .env.example .env.local
 ### Environment Variables
 
 | Variable | Required | Default | Description |
-|---|---|---|---|
+|---|---|---|---|---|
 | `GEMINI_API_KEY` | Yes | — | Gemini API key (set in `.env.local`) |
 | `FRONTEND_URL` | No | `http://localhost:3000` | CORS allowed origin |
 | `ACCESS_CONTROL_ALLOW_ORIGIN` | No | `http://localhost:3000` | Legacy CORS override (FRONTEND_URL takes precedence) |
-| `GEMINI_PRIMARY_MODEL` | No | `gemini-2.0-flash` | Primary Gemini model |
-| `GEMINI_FALLBACK_MODEL` | No | (empty) | Fallback model (built-in list used if empty) |
-| `GEMINI_ENABLE_THINKING` | No | `false` | Enable thinking config |
-| `GEMINI_THINKING_BUDGET` | No | `0` | Thinking budget (0 = disabled) |
+| `GEMINI_PRIMARY_MODEL` | No | `gemini-3.5-flash` | Primary Gemini model |
+| `GEMINI_FALLBACK_MODEL` | No | `gemini-3.1-flash-lite` | Fallback model (used when primary fails) |
+| `GEMINI_ENABLE_THINKING` | No | `true` | Enable thinking config (Gemini 3/2.5 series) |
+| `GEMINI_THINKING_BUDGET` | No | `24576` | Thinking budget (values below model minimum may be normalized) |
+| `APP_ACCESS_TOKEN` | No | — | Optional access token for AI API route protection |
+
+#### APP_ACCESS_TOKEN (API Route Protection)
+
+`APP_ACCESS_TOKEN` provides a simple shared-secret mechanism to protect AI API routes from unauthorized use in production. Key points:
+
+- **Local development**: If `APP_ACCESS_TOKEN` is not set, AI APIs work without a token.
+- **Production**: If `APP_ACCESS_TOKEN` is not set in production, the AI API routes return HTTP 503.
+- **Client-side**: Users are prompted to enter the token via a modal when the server returns 401. The token is stored in `localStorage` (`local-learning-quiz-generator:app-access-token`).
+- **Limitations**: This is a **shared-secret** approach, not a per-user authentication system. It is suitable for personal use or limited sharing but not for public-facing multi-user deployments. For public deployments, consider adding proper authentication, server-side rate limiting, or user-owned API keys.
+
+#### Thinking Configuration
+
+Gemini 3.5 Flash and other Gemini 3/2.5 series models support a "thinking" (reasoning) process that can improve response quality but may increase token usage and API costs. Key points:
+
+- `GEMINI_ENABLE_THINKING=true` (default): Enables thinking for supported models.
+- `GEMINI_THINKING_BUDGET`: Sets the maximum thinking token budget. The default is 24576 tokens. Values below the model minimum may be ignored or normalized by the server.
+- **Cost impact**: Enabling thinking may increase API costs due to additional reasoning tokens. Monitor your Gemini API usage if costs are a concern.
+- **Default behavior**: Thinking is enabled by default for Gemini 3.5 Flash, relying on the model's built-in thinking capabilities.
 
 ### Commands
 
@@ -157,7 +186,7 @@ See the following docs for detailed information:
 |---|---|---|
 | Text content | 100,000 characters |
 | URL content | 100,000 characters |
-| PDF file | 14MB (pre-base64; app-enforced upload limit) |
+| PDF file | 20MB (pre-base64; app-enforced upload limit) |
 | Image file | 10MB (pre-base64; app-enforced upload limit) |
 
 These limits apply before data is sent to the Gemini API. They are separate from IndexedDB storage limits.

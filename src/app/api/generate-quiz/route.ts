@@ -14,6 +14,7 @@ import {
   toGeminiErrorResponse,
 } from "@/lib/server/gemini";
 import { createOptionsResponse, jsonWithCors } from "@/lib/server/cors";
+import { verifyAppAccessToken } from "@/lib/server/app-access-token";
 
 const corsMethods = ["POST"] as const;
 
@@ -36,6 +37,8 @@ interface GeneratedQuiz {
 // POSTリクエストハンドラ
 export async function POST(request: NextRequest) {
   try {
+    verifyAppAccessToken(request);
+
     const { keywords, options, fileContent, fileType, summary, structure } =
       await request.json();
 
@@ -167,7 +170,7 @@ export async function POST(request: NextRequest) {
     requestContents.push({ role: "user", parts });
 
     // --- API呼び出し (共通化) ---
-    const { data } = await generateGeminiJson<unknown[]>({
+    const { data, modelId, fallbackUsed } = await generateGeminiJson<unknown[]>({
       route: "generate-quiz",
       contents: requestContents,
       config: {
@@ -222,7 +225,7 @@ export async function POST(request: NextRequest) {
     }
 
     return jsonWithCors(
-      { quizzes: generatedQuizzes },
+      { quizzes: generatedQuizzes, modelId, fallbackUsed },
       { status: 200 },
       [...corsMethods]
     );

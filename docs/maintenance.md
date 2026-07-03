@@ -65,10 +65,11 @@ E2E tests with Playwright run as a separate job (not part of the main `check` co
 | `GEMINI_API_KEY` | Yes | Google Gemini API key |
 | `FRONTEND_URL` | No | CORS origin (default: `http://localhost:3000`) |
 | `ACCESS_CONTROL_ALLOW_ORIGIN` | No | Backward-compatible CORS override |
-| `GEMINI_PRIMARY_MODEL` | No | Primary Gemini model |
-| `GEMINI_FALLBACK_MODEL` | No | Fallback model |
-| `GEMINI_ENABLE_THINKING` | No | Enable thinking config |
-| `GEMINI_THINKING_BUDGET` | No | Thinking budget value |
+| `GEMINI_PRIMARY_MODEL` | No | Primary Gemini model (default: `gemini-3.5-flash`) |
+| `GEMINI_FALLBACK_MODEL` | No | Fallback model (default: `gemini-3.1-flash-lite`) |
+| `GEMINI_ENABLE_THINKING` | No | Enable thinking config (default: `true`) |
+| `GEMINI_THINKING_BUDGET` | No | Thinking budget value (default: `24576`) |
+| `APP_ACCESS_TOKEN` | No | Optional access token for AI API route protection |
 
 ### Adding New Environment Variables
 

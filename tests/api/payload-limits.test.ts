@@ -86,4 +86,18 @@ describe("assertFileSizeWithinLimit", () => {
     );
     expect(() => assertFileSizeWithinLimit(file)).toThrow("大きすぎます");
   });
+
+  it("PDF limit is 20MB (not 14MB)", () => {
+    // Confirm the current limit is 20MB
+    expect(AI_INPUT_LIMITS.maxPdfBytes).toBe(20 * 1024 * 1024);
+  });
+
+  it("accepts exactly 20MB PDF", () => {
+    const file = new File(
+      ["x".repeat(AI_INPUT_LIMITS.maxPdfBytes)],
+      "test.pdf",
+      { type: "application/pdf" }
+    );
+    expect(() => assertFileSizeWithinLimit(file)).not.toThrow();
+  });
 });

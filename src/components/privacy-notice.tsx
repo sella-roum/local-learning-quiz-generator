@@ -10,14 +10,15 @@ const notices: Record<PrivacyNoticeProps["type"], { title: string; description: 
   file: {
     title: "プライバシーに関する注意",
     description:
-      "ファイルはこのブラウザのIndexedDBに保存されます。ただし、キーワード抽出やクイズ生成などのAI解析を行う際、ファイル内容は外部のGemini APIへ送信されます。",
-    details: "対象: PDF（本体をGemini APIへ直接送信）、画像、テキストファイル",
+      "ファイル本体、生成クイズ、履歴はブラウザのIndexedDBに保存されます。ただし、AI解析・クイズ生成時には、対象ファイル内容がアプリのAPI routeを経由してGoogle Gemini APIへ送信されます。アプリ側サーバーには永続保存しません。",
+    details:
+      "テキスト: 本文がGemini APIへ送信されます。 PDF: 内容がbase64 inlineDataとしてGemini APIへ送信されます。 画像: 内容がbase64 inlineDataとしてGemini APIへ送信されます。",
   },
   url: {
     title: "URL取得に関する注意",
     description:
       "URLから本文を取得する際、入力したURLや取得対象ページの内容が外部サービスへ送信される場合があります。機密ページ、認証が必要な社内ページ、個人情報を含むページのURLは入力しないでください。",
-    details: "この機能では、ページ本文取得のためにJina Readerを利用します。",
+    details: "この機能では、ページ本文取得のためにJina Readerを利用します。取得した本文はクイズ生成時にGemini APIへ送信されます。",
   },
 };
 

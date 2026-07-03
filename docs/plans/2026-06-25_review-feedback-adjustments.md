@@ -17,6 +17,10 @@
 
 ## 1. PDFファイルの初期上限は 20MB ではなく 14MB とする
 
+**更新 (2026-07-03):** その後、PDF上限は 20MB pre-base64 に変更されました。
+詳細は `2026-07-03_repository-improvement-backlog.md` TASK-104 を参照してください。
+過去判断として以下を残しますが、現在の実装は20MBを適用しています。
+
 ### 背景
 
 `inlineData` でPDFをGemini APIへ直接送信する場合、PDF本体をBase64化してpayloadに含める。

@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { FileUpload } from "@/components/file-upload";
 import { FileList } from "@/components/file-list";
 import { UrlContentFetcher } from "@/components/url-content-fetcher";
+import { TokenInputModal } from "@/components/token-input-modal";
 import { db, type FileItem } from "@/lib/db";
 import { useLiveQuery } from "dexie-react-hooks";
 import {
@@ -30,12 +31,14 @@ import {
 } from "@/components/ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatBytes } from "@/lib/storage-usage";
+import { getErrorCode } from "@/lib/api-utils";
 
 export default function FilesPage() {
   const [error, setError] = useState<string | null>(null);
   const [recentlyUploadedFile, setRecentlyUploadedFile] =
     useState<FileItem | null>(null);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [showTokenModal, setShowTokenModal] = useState(false);
   const files = useLiveQuery(() =>
     db.files.orderBy("uploadedAt").reverse().toArray()
   );
@@ -134,13 +137,25 @@ export default function FilesPage() {
               <TabsContent value="file">
                 <FileUpload
                   onUploadComplete={handleUploadComplete}
-                  onError={(errorMsg) => setError(errorMsg)}
+                  onError={(errorMsg, err) => {
+                    if (getErrorCode(err) === "UNAUTHORIZED") {
+                      setShowTokenModal(true);
+                      return;
+                    }
+                    setError(errorMsg);
+                  }}
                 />
               </TabsContent>
               <TabsContent value="url">
                 <UrlContentFetcher
                   onFetchComplete={handleUploadComplete}
-                  onError={(errorMsg: string) => setError(errorMsg)}
+                  onError={(errorMsg: string, err) => {
+                    if (getErrorCode(err) === "UNAUTHORIZED") {
+                      setShowTokenModal(true);
+                      return;
+                    }
+                    setError(errorMsg);
+                  }}
                 />
               </TabsContent>
             </Tabs>
@@ -210,6 +225,12 @@ export default function FilesPage() {
           )}
         </div>
       </div>
+
+      {/* Token入力モーダル */}
+      <TokenInputModal
+        open={showTokenModal}
+        onClose={() => setShowTokenModal(false)}
+      />
 
       {/* 全ファイル削除確認ダイアログ */}
       <Dialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>

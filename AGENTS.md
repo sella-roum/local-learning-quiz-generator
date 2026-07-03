@@ -105,7 +105,7 @@ What this PR covers and what it explicitly does not cover.
 - PDF files are sent directly to the Gemini API as `inlineData` (base64-encoded `application/pdf`).
 - PDF.js-based local text extraction must not be revived.
 - The UI and README must clearly state that files are sent to external AI APIs.
-- Maximum PDF file size: 14MB (post-base64 fits within Gemini's 20MB inline limit).
+- Maximum PDF file size: 20MB pre-base64 (app-enforced upload limit; post-base64 payload may exceed 20MB).
 
 ## CORS Policy
 

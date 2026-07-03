@@ -1,0 +1,130 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+
+// Save original env vars to restore
+const KEYS = [
+  "GEMINI_PRIMARY_MODEL",
+  "GEMINI_FALLBACK_MODEL",
+  "GEMINI_ENABLE_THINKING",
+  "GEMINI_THINKING_BUDGET",
+] as const;
+
+function clearEnv() {
+  for (const key of KEYS) {
+    delete process.env[key];
+  }
+}
+
+function restoreEnv(saved: Record<string, string | undefined>) {
+  for (const key of KEYS) {
+    const val = saved[key];
+    if (val === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = val;
+    }
+  }
+}
+
+function saveEnv(): Record<string, string | undefined> {
+  const saved: Record<string, string | undefined> = {};
+  for (const key of KEYS) {
+    saved[key] = process.env[key];
+  }
+  return saved;
+}
+
+// Helper to re-import module and get config
+async function getConfig() {
+  const mod = await import("@/lib/server/gemini-config");
+  return mod.getGeminiModelConfig();
+}
+
+describe("gemini-config default values", () => {
+  let saved: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    saved = saveEnv();
+    clearEnv();
+  });
+
+  afterEach(() => {
+    restoreEnv(saved);
+  });
+
+  it("defaults primary model to gemini-3.5-flash", async () => {
+    const config = await getConfig();
+    expect(config.modelIdsToTry[0]).toBe("gemini-3.5-flash");
+  });
+
+  it("defaults fallback model to gemini-3.1-flash-lite", async () => {
+    const config = await getConfig();
+    expect(config.modelIdsToTry[1]).toBe("gemini-3.1-flash-lite");
+  });
+
+  it("has exactly 2 models to try by default", async () => {
+    const config = await getConfig();
+    expect(config.modelIdsToTry).toHaveLength(2);
+  });
+
+  it("defaults enableThinking to true", async () => {
+    const config = await getConfig();
+    expect(config.enableThinking).toBe(true);
+  });
+
+  it("does not include gemini-2.0-flash in default model list", async () => {
+    const config = await getConfig();
+    expect(config.modelIdsToTry).not.toContain("gemini-2.0-flash");
+  });
+
+  it("does not include gemini-2.5-flash-preview-04-17 in default model list", async () => {
+    const config = await getConfig();
+    expect(config.modelIdsToTry).not.toContain(
+      "gemini-2.5-flash-preview-04-17"
+    );
+  });
+
+  it("includes primary model in thinkingModelIds", async () => {
+    // gemini-3.5-flash should be in thinkingModelIds
+    // (supportsThinking returns true for gemini-3.x)
+    const config = await getConfig();
+    expect(config.thinkingModelIds).toContain("gemini-3.5-flash");
+  });
+});
+
+describe("gemini-config env overrides", () => {
+  let saved: Record<string, string | undefined>;
+
+  beforeEach(() => {
+    saved = saveEnv();
+    clearEnv();
+  });
+
+  afterEach(() => {
+    restoreEnv(saved);
+  });
+
+  it("honors GEMINI_ENABLE_THINKING=false", async () => {
+    process.env.GEMINI_ENABLE_THINKING = "false";
+    const config = await getConfig();
+    expect(config.enableThinking).toBe(false);
+  });
+
+  it("honors GEMINI_PRIMARY_MODEL override", async () => {
+    process.env.GEMINI_PRIMARY_MODEL = "gemini-2.0-flash";
+    const config = await getConfig();
+    expect(config.modelIdsToTry[0]).toBe("gemini-2.0-flash");
+  });
+
+  it("thinkingModelIds is empty when enableThinking is false", async () => {
+    process.env.GEMINI_ENABLE_THINKING = "false";
+    const config = await getConfig();
+    expect(config.thinkingModelIds).toEqual([]);
+  });
+
+  it("thinkingModelIds is empty for non-thinking model", async () => {
+    // Set a model that doesn't support thinking
+    process.env.GEMINI_PRIMARY_MODEL = "gemini-1.5-flash";
+    const config = await getConfig();
+    expect(config.thinkingModelIds).toEqual([]);
+  });
+});
