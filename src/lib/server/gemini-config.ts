@@ -87,7 +87,7 @@ export function getGeminiModelConfig(): GeminiModelConfig {
     new Set([primaryModel, fallbackModel].filter(Boolean)),
   );
   const thinkingModelIds =
-    enableThinking && supportsThinking(primaryModel) ? [primaryModel] : [];
+    enableThinking ? modelIdsToTry.filter((id) => supportsThinking(id)) : [];
 
   return {
     modelIdsToTry,

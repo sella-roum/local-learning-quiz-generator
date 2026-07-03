@@ -13,8 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { ShieldAlert } from "lucide-react";
-
-const STORAGE_KEY = "local-learning-quiz-generator:app-access-token";
+import { APP_ACCESS_TOKEN_STORAGE_KEY } from "@/lib/app-access-token-storage";
 
 interface TokenInputModalProps {
   open: boolean;
@@ -23,21 +22,29 @@ interface TokenInputModalProps {
 
 export function TokenInputModal({ open, onClose }: TokenInputModalProps) {
   const [token, setToken] = useState("");
-  const [saved, setSaved] = useState(false);
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      onClose();
+    } else {
+      // Read the stored token when the modal opens
+      const stored = localStorage.getItem(APP_ACCESS_TOKEN_STORAGE_KEY) ?? "";
+      setToken(stored);
+    }
+  };
 
   const handleSave = () => {
     const trimmed = token.trim();
     if (trimmed) {
-      localStorage.setItem(STORAGE_KEY, trimmed);
+      localStorage.setItem(APP_ACCESS_TOKEN_STORAGE_KEY, trimmed);
     } else {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(APP_ACCESS_TOKEN_STORAGE_KEY);
     }
-    setSaved(true);
     onClose();
   };
 
   return (
-    <Dialog open={open} onOpenChange={(open) => !open && onClose()}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -66,7 +73,7 @@ export function TokenInputModal({ open, onClose }: TokenInputModalProps) {
           <Button variant="outline" onClick={onClose}>
             キャンセル
           </Button>
-          <Button onClick={handleSave} disabled={!token.trim() && saved}>
+          <Button onClick={handleSave} disabled={!token.trim()}>
             保存
           </Button>
         </DialogFooter>

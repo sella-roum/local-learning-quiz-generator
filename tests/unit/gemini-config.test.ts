@@ -89,6 +89,20 @@ describe("gemini-config default values", () => {
     const config = await getConfig();
     expect(config.thinkingModelIds).toContain("gemini-3.5-flash");
   });
+
+  it("includes fallback model in thinkingModelIds when it supports thinking", async () => {
+    // gemini-3.1-flash-lite also starts with gemini-3, so it supports thinking
+    const config = await getConfig();
+    expect(config.thinkingModelIds).toContain("gemini-3.1-flash-lite");
+  });
+
+  it("includes both primary and fallback when both support thinking", async () => {
+    const config = await getConfig();
+    expect(config.thinkingModelIds).toEqual([
+      "gemini-3.5-flash",
+      "gemini-3.1-flash-lite",
+    ]);
+  });
 });
 
 describe("gemini-config env overrides", () => {
@@ -122,8 +136,9 @@ describe("gemini-config env overrides", () => {
   });
 
   it("thinkingModelIds is empty for non-thinking model", async () => {
-    // Set a model that doesn't support thinking
+    // Set models that don't support thinking
     process.env.GEMINI_PRIMARY_MODEL = "gemini-1.5-flash";
+    process.env.GEMINI_FALLBACK_MODEL = "gemini-1.5-pro";
     const config = await getConfig();
     expect(config.thinkingModelIds).toEqual([]);
   });

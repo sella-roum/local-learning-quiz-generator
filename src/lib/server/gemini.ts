@@ -97,11 +97,6 @@ export async function generateGeminiJson<T>(
     const modelId = modelIdsToTry[attemptIndex];
     const isFallbackAttempt = attemptIndex > 0;
 
-    if (isFallbackAttempt && fallbackOccurred) {
-      // Already attempted fallback once; do not try more models
-      break;
-    }
-
     usedModelId = modelId;
     try {
       const generationConfig: GenerateContentConfig = {

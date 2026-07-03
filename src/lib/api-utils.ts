@@ -3,6 +3,7 @@ import {
   type GenerateQuizNormalized,
 } from "@/lib/quiz-normalizer";
 import { validatePayloadSize } from "@/lib/limits";
+import { APP_ACCESS_TOKEN_STORAGE_KEY } from "@/lib/app-access-token-storage";
 
 export type GenerateQuiz = GenerateQuizNormalized;
 
@@ -42,11 +43,9 @@ interface ApiErrorResponse {
   code?: string;
 }
 
-const STORAGE_KEY = "local-learning-quiz-generator:app-access-token";
-
 function getStoredToken(): string | null {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem(STORAGE_KEY);
+  return localStorage.getItem(APP_ACCESS_TOKEN_STORAGE_KEY);
 }
 
 function buildHeaders(): Record<string, string> {
@@ -66,10 +65,6 @@ export function getErrorCode(error: unknown): string | undefined {
     return (error as unknown as Record<string, unknown>).code as string | undefined;
   }
   return undefined;
-}
-
-function isTokenError(code: string | undefined): boolean {
-  return code === "UNAUTHORIZED" || code === "CONFIGURATION_REQUIRED";
 }
 
 async function readApiError(
