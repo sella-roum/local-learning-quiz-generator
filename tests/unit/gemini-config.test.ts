@@ -196,4 +196,9 @@ describe("supportsThinkingBudget", () => {
     const mod = await import("@/lib/server/gemini-config");
     expect(mod.supportsThinkingBudget("gemini-3-pro-preview")).toBe(false);
   });
+
+  it("returns true for non-3-series models with thinking in the id", async () => {
+    const mod = await import("@/lib/server/gemini-config");
+    expect(mod.supportsThinkingBudget("gemini-1.5-flash-thinking-exp")).toBe(true);
+  });
 });

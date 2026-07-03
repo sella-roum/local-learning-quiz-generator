@@ -61,7 +61,7 @@ function parsePositiveIntegerEnv(
 function supportsThinking(modelId: string): boolean {
   const normalized = modelId.toLowerCase();
   return (
-    normalized.startsWith("gemini-3") ||
+    isGemini3Model(normalized) ||
     normalized.startsWith("gemini-2.5") ||
     normalized.includes("thinking")
   );
