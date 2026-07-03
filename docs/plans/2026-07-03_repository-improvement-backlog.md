@@ -23,6 +23,32 @@
 
 ---
 
+## レビュー反映方針
+
+初版レビューを踏まえ、以下を修正方針として明確化します。
+
+1. **AI API公開運用リスク対策はGemini更新より後回しにしない。**
+   - 公開デプロイの可能性がある限り、Geminiモデル更新とAPI保護は同じ基盤PRで扱う。
+   - モデルを新しくしても、API routeが無防備なままではGemini APIコストリスクが残る。
+
+2. **`APP_ACCESS_TOKEN` は課金保護の完全対策ではない。**
+   - フロントからAPIを呼ぶ構造では、フロント埋め込みトークンはDevTools等で確認できる。
+   - 個人利用・限定共有では簡易防御として有効だが、公開アプリの課金保護としては不十分。
+   - 公開運用する場合は、認証、サーバー側レート制限、ユーザーごとのAPIキー方式などを別途検討する。
+
+3. **Thinking設定はdocsだけ先行してenvを増やさない。**
+   - 実装で読み込まないenvをREADMEや `.env.example` に追加しない。
+   - `generateContent` 継続時はSDKで実際に使える設定のみ実装する。
+   - Interactions APIへ移行する場合に、`thinking_level` を正式な設定として導入する。
+
+4. **DB v3は設計止まりにしない。**
+   - `analysisStatus` や `generationModel` を入れる場合は、Dexie version 3の実装、既存v2互換、UI側の未設定値ハンドリングまでセットで対応する。
+
+5. **AI解析とファイル保存の分離はUXではなくデータ品質・障害耐性の問題として扱う。**
+   - P3ではなくP1へ移動し、解析状態追加と同じPRで扱う。
+
+---
+
 ## 現時点の前提・決定事項
 
 ### 1. PDF上限は20MBへ統一する
@@ -56,6 +82,18 @@ Gemini公式ドキュメントではInteractions APIが一般提供され、最�
 1. 現行 `generateContent` 実装のまま、モデル名・Thinking対応判定・設定値を最新化する。
 2. Interactions API移行可否を別タスクで調査する。
 3. 移行する場合は、APIレスポンス形式、thought signatures、streaming、保存メタデータへの影響を整理してから実装する。
+
+### 4. 公開運用前提を曖昧にしない
+
+このアプリはローカルファーストだが、Vercel等へ公開デプロイされる可能性がある。
+
+そのため、以後のタスクでは以下を区別する。
+
+- ローカル利用
+- 個人利用 / 限定共有
+- 不特定多数に近い公開利用
+
+公開利用を許容する場合、簡易トークンだけでは不十分であり、認証・レート制限・ユーザー持ちAPIキー方式のいずれかが必要になる。
 
 ---
 
@@ -94,11 +132,22 @@ Gemini公式ドキュメントではInteractions APIが一般提供され、最�
 - `docs/maintenance.md`、`AGENTS.md`、必要に応じて設計docsも更新する。
 - 古いモデル名の残存を検索して削除または注釈付きで退避する。
 
+### fallbackモデルの扱い
+
+`gemini-3.1-flash-lite` は、Primary失敗時の代替として扱う。
+
+- fallback使用時は、品質・出力傾向がPrimaryと変わる可能性がある。
+- fallbackで成功した場合、APIレスポンスmetaに `fallbackUsed: true` と実際の `modelId` を含める。
+- 保存されるQuiz metadataにも実際に使用した `modelId` を保存できるようにする。
+- 最小対応として、PR 1ではAPIレスポンスに `modelId` / `fallbackUsed` を返せる形まで入れる。
+
 ### 完了条件
 
 - `gemini-2.0-flash` がデフォルト設定として残っていない。
 - `gemini-2.5-flash-preview-04-17` がデフォルト設定として残っていない。
 - README / `.env.example` / 実装デフォルトが一致している。
+- APIレスポンスで実際に使った `modelId` が確認できる。
+- fallback使用時に `fallbackUsed: true` が返る。
 - `npm run check` が成功する。
 
 ---
@@ -118,8 +167,8 @@ Gemini 3系をPrimaryにする場合、この判定では `gemini-3.5-flash` を
 - `supportsThinking()` をGemini 3系対応にする。
 - 現行 `generateContent` APIで使えるThinking設定を確認し、`thinkingBudget` 継続可否を判断する。
 - `GEMINI_ENABLE_THINKING` のデフォルトを見直す。
-- `GEMINI_THINKING_BUDGET` と `GEMINI_THINKING_LEVEL` のどちらを正とするか決める。
-- すぐにInteractions APIへ移行しない場合でも、将来移行しやすい命名・設定にする。
+- 実装で使わない `GEMINI_THINKING_LEVEL` は `.env.example` / README に追加しない。
+- Interactions APIへ移行する場合のみ、`thinking_level` を正式設定として導入する。
 
 ### 推奨方針
 
@@ -127,14 +176,16 @@ Gemini 3系をPrimaryにする場合、この判定では `gemini-3.5-flash` を
 
 - `GEMINI_ENABLE_THINKING=true`
 - `supportsThinking()` は `gemini-3` / `gemini-2.5` / `thinking` を許可
-- `GEMINI_THINKING_LEVEL` は将来用としてdocsに記載するが、実装で使う場合はSDK対応を確認してからにする
+- `GEMINI_THINKING_BUDGET` は現行SDKで実行確認できる場合のみ維持する
+- `GEMINI_THINKING_LEVEL` はdocsだけ先行して追加しない
 
 ### 完了条件
 
 - Gemini 3系モデルでもThinking設定が有効化できる。
 - 古い2.5専用判定が残っていない。
-- Thinking設定のenv名と実装の対応がREADMEに明記されている。
+- READMEに、現在実装で使われるThinking envだけが記載されている。
 - Thinking tokenによりコストが増える可能性がdocsに明記されている。
+- SDK未対応のenvをdocsだけに追加していない。
 
 ---
 
@@ -148,35 +199,52 @@ Gemini 3系をPrimaryにする場合、この判定では `gemini-3.5-flash` を
 
 CORSヘッダーはブラウザ制御の補助であり、APIコスト保護としては不十分。
 
-### 対応内容
+### 重要な制約
 
-以下のいずれか、または組み合わせを採用する。
+`APP_ACCESS_TOKEN` のようなフロントから送る固定トークンは、公開アプリでは完全な保護策にならない。
 
-1. 個人利用・ローカル利用限定として明記する。
-2. 簡易認証を追加する。
-3. AI APIルートにレート制限を追加する。
-4. 利用者ごとの日次上限を設ける。
-5. サーバー側Gemini APIキーを廃止し、ユーザー自身のAPIキー入力方式へ変更する。
+理由:
 
-### 推奨方針
+- ブラウザに渡した値はDevTools等で確認できる。
+- 静的な共有トークンは漏えい後に使い回される。
+- 不特定多数がアクセスできる公開アプリでは、トークンは課金保護ではなく簡易的な誤用防止に留まる。
 
-短期的には、以下を実装する。
+### 対応方針
 
-- `APP_ACCESS_TOKEN` のような簡易トークンを導入する。
-- フロントは環境変数または初期設定でトークンを持つ。
+利用形態別に対策を分ける。
+
+#### ローカル利用
+
+- 追加認証なしでも許容する。
+- READMEに「ローカル利用前提」と明記する。
+
+#### 個人利用 / 限定共有
+
+- `APP_ACCESS_TOKEN` による簡易トークンを許容する。
 - API routeはトークン不一致なら401を返す。
-- READMEに「公開デプロイ時は必ず設定する」と明記する。
+- READMEに「簡易防御であり、公開アプリの課金保護ではない」と明記する。
 
-中長期では、以下を検討する。
+#### 公開利用
 
-- ユーザー持ちGemini APIキー方式
-- Vercel KV / Upstash Redis 等を使ったレート制限
+以下のいずれかを必須にする。
+
 - 認証付きアプリ化
+- サーバー側レート制限
+- ユーザー持ちGemini APIキー方式
+- 利用者ごとの日次上限
+
+### PR 1での短期対応
+
+- API routeに簡易トークンチェックを入れる、または公開利用しないことをREADMEに明確化する。
+- `APP_ACCESS_TOKEN` を入れる場合は、フロント埋め込みでは完全保護にならないことをdocsへ明記する。
+- 401エラー時のフロント表示を整える。
+- 429/RESOURCE_EXHAUSTED等のGemini APIエラー表示を整理する。
 
 ### 完了条件
 
 - 認証なしでAI API routeを叩けない、または公開運用しないことが明確に文書化されている。
 - READMEにAPIコスト保護の注意がある。
+- `APP_ACCESS_TOKEN` が完全な課金保護ではないことが明記されている。
 - 401/429などのユーザー向けエラー表示が整備されている。
 
 ---
@@ -195,7 +263,7 @@ CORSヘッダーはブラウザ制御の補助であり、APIコスト保護と�
 - READMEのPDF上限表を20MBに更新する。
 - PDF Processing Policy の説明を20MB方針に更新する。
 - `AGENTS.md` に残る14MB記述を20MBへ更新する。
-- `docs/2026-06-25_review-feedback-adjustments.md` など、14MB方針を残す文書がある場合は「過去判断・現在は20MBへ変更」と追記するか、参照時に混乱しないよう注意書きを追加する。
+- `docs/plans/2026-06-25_review-feedback-adjustments.md` など、14MB方針を残す文書がある場合は「過去判断・現在は20MBへ変更」と追記するか、参照時に混乱しないよう注意書きを追加する。
 - テストが20MB前提であることを確認する。
 
 ### 注意点
@@ -294,22 +362,23 @@ README / `docs/security-and-privacy.md` / UIの文言を以下の趣旨へ統一
   - `analysisError?: string`
   - `analysisModel?: string`
   - `analyzedAt?: Date`
-- 解析失敗時の保存方針を決める。
-  - 案A: ファイル保存も失敗扱いにする。
-  - 案B: ファイルは保存し、解析失敗状態として表示する。
-- ファイル一覧に解析状態を表示する。
+- ファイル保存とAI解析の責務を分離する。
+- ファイル保存だけを先に完了できるようにする。
+- 解析は自動開始または手動開始を選べるようにする。
+- ファイル一覧に解析中/成功/失敗を表示する。
 - 解析失敗ファイルには「再解析」ボタンを出す。
 - クイズ生成画面では解析失敗ファイルを警告する。
 
 ### 推奨方針
 
-案Bを推奨する。
+ファイルは保存し、AI解析は別状態として管理する。
 
 理由:
 
 - 大きなファイルの再アップロードを避けられる。
 - API一時障害から回復しやすい。
 - ユーザーがファイル保存とAI解析を分けて理解できる。
+- 解析失敗を成功扱いとして混入させずに済む。
 
 ### 完了条件
 
@@ -317,6 +386,7 @@ README / `docs/security-and-privacy.md` / UIの文言を以下の趣旨へ統一
 - 解析失敗ファイルを一覧で識別できる。
 - 再解析できる。
 - 解析失敗ファイルからクイズ生成する場合、明確な警告が出る。
+- AI API一時障害があってもファイル保存はできる。
 
 ---
 
@@ -338,19 +408,21 @@ README / `docs/security-and-privacy.md` / UIの文言を以下の趣旨へ統一
 - `generationPrompt?: string`
 - `generatedAt?: Date`
 - `generationSource?: "single-file" | "multi-file" | "import" | "manual"`
+- `fallbackUsed?: boolean`
 
-APIレスポンスにも `modelId` を含める。
+APIレスポンスにも `modelId` / `fallbackUsed` を含める。
 
 ### 完了条件
 
 - 新規生成クイズに生成モデルが保存される。
+- fallbackで生成されたクイズを後から識別できる。
 - importしたクイズは `generationSource: "import"` などで区別できる。
 - 既存データは壊れない。
 - DB version update方針がdocsに追記されている。
 
 ---
 
-## TASK-204: DB v3 migrationを設計する
+## TASK-204: DB v3 migrationを実装し、既存IndexedDBデータの互換性を保証する
 
 ### 背景
 
@@ -363,13 +435,17 @@ APIレスポンスにも `modelId` を含める。
 - `src/lib/db.ts` にversion 3を追加する。
 - 既存データに破壊的変更をしない。
 - 新規フィールドは任意項目として追加する。
-- 既存ファイルは `analysisStatus` 未設定として扱い、UI側で「旧データ」と表示できるようにする。
+- 既存ファイルは `analysisStatus` 未設定として扱い、UI側で「旧データ」として安全に表示できるようにする。
+- 既存クイズは `generationModel` 未設定でも表示・プレイ・exportできるようにする。
 - migration policyを `docs/data-model.md` に追記する。
 
 ### 完了条件
 
-- 既存IndexedDBデータを保持したままアプリが起動する。
+- 既存IndexedDB v2データを保持したままアプリが起動する。
 - version 3追加後も既存クイズ・履歴が表示できる。
+- 新規フィールド未設定でもUIが落ちない。
+- export/importがv2相当データとv3相当データを扱える。
+- migration失敗時に既存データを破壊しない。
 - migrationに関するユニット/統合テスト方針がある。
 
 ---
@@ -415,6 +491,7 @@ AI API routeの成功レスポンス・エラーレスポンスに統一的なme
 
 - `generate-quiz` と `extract-keywords-summary` のレスポンス形が統一されている。
 - フロント側のエラー表示が新形式に対応している。
+- `modelId` / `fallbackUsed` がフロントで利用できる。
 - 既存UIが壊れない。
 
 ---
@@ -517,10 +594,26 @@ Gemini APIをmockし、以下のE2Eを追加する。
 7. 結果画面表示
 8. import/export roundtrip
 
+### mock戦略
+
+E2Eは以下の2系統に分ける。
+
+#### 最小UIフローE2E
+
+- Playwrightの `page.route()` で `/api/extract-keywords-summary` と `/api/generate-quiz` をmockする。
+- UI操作でファイル追加、生成、保存、プレイ、結果表示まで確認する。
+- APIキーなしで実行できる。
+
+#### 高速DB seed E2E
+
+- IndexedDBにテスト用クイズ・セッションデータをseedする。
+- プレイ画面、結果画面、import/exportなど、AI APIに依存しない画面を高速に検証する。
+
 ### 完了条件
 
 - APIキーなしでE2Eが実行できる。
 - 主要ユーザーフローの退行を検出できる。
+- UI操作ベースとDB seedベースの使い分けがdocsにある。
 - CIに入れるか、手動workflowとして実行できる。
 
 ---
@@ -542,7 +635,7 @@ Gemini APIをmockし、以下のE2Eを追加する。
 
 ---
 
-## TASK-307: API route入力検証をschema化する
+## TASK-307: API route入力検証をzodでschema化する
 
 ### 背景
 
@@ -552,15 +645,18 @@ Gemini APIをmockし、以下のE2Eを追加する。
 
 ### 対応内容
 
-- zodなどのschema validation導入を検討する。
+- zodを採用する。
+- `src/lib/server/schemas/` にrequest schemaを配置する。
 - `generate-quiz` request schemaを定義する。
 - `extract-keywords-summary` request schemaを定義する。
-- validation errorを統一形式で返す。
+- validation errorは `VALIDATION_ERROR` で統一する。
+- zod追加によるserver dependency増加を許容する。
 
 ### 完了条件
 
 - API routeで手書きvalidationが減っている。
 - 不正入力時のエラー形式が統一されている。
+- schemaがAPI routeから分離されている。
 
 ---
 
@@ -699,25 +795,6 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 
 ---
 
-## TASK-405: AI解析とファイル保存を分離する
-
-### 背景
-
-現在はアップロード直後にAI解析まで実行するため、ファイル保存と解析失敗が一体化している。
-
-### 対応内容
-
-- ファイル保存だけを先に完了できるようにする。
-- 解析は自動開始または手動開始を選べるようにする。
-- 解析中/成功/失敗をファイル一覧で表示する。
-
-### 完了条件
-
-- AI API一時障害があってもファイル保存はできる。
-- 解析状態がユーザーに見える。
-
----
-
 # ドキュメント修正対象
 
 以下のファイルは優先的に整合性を取る。
@@ -735,17 +812,21 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 
 # 推奨PR分割
 
-## PR 1: Gemini 3系・Thinking設定更新
+## PR 1: AI API保護 + Gemini 3系・Thinking設定更新
 
 対象タスク:
 
 - TASK-101
 - TASK-102
+- TASK-103 の短期対策
+- TASK-205 のうち `modelId` / `fallbackUsed` の最小meta対応
 
 目的:
 
 - 古いGeminiモデル設定を排除する。
 - Thinking前提の設定へ更新する。
+- 公開デプロイ時のGemini APIコストリスクを放置しない。
+- fallback利用を後続タスクで追跡できるようにする。
 
 ## PR 2: PDF 20MB統一・プライバシー文言修正
 
@@ -759,17 +840,7 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 - PDF上限の矛盾を解消する。
 - 外部送信説明を正確化する。
 
-## PR 3: AI API公開運用リスク対策
-
-対象タスク:
-
-- TASK-103
-
-目的:
-
-- 公開デプロイ時のGemini APIコスト濫用を防ぐ。
-
-## PR 4: URL取得方式統一
+## PR 3: URL取得方式統一
 
 対象タスク:
 
@@ -782,18 +853,30 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 - URL取得の実装とdocsを一致させる。
 - URL取得を安全・安定にする。
 
-## PR 5: 解析状態・生成メタデータ・DB v3
+## PR 4: 解析状態 + ファイル保存/解析分離 + DB v3
 
 対象タスク:
 
 - TASK-202
-- TASK-203
 - TASK-204
 
 目的:
 
-- AI解析/生成の追跡性を上げる。
-- データ品質を改善する。
+- AI解析失敗を成功扱いにしない。
+- ファイル保存とAI解析を分離する。
+- 既存IndexedDBデータの互換性を維持する。
+
+## PR 5: 生成メタデータ + APIレスポンスmeta統一
+
+対象タスク:
+
+- TASK-203
+- TASK-205 の残り
+
+目的:
+
+- AI生成物の追跡性を上げる。
+- 生成モデル、fallback有無、生成条件を保存できるようにする。
 
 ## PR 6: テスト/E2E強化
 
@@ -812,12 +895,13 @@ AI応答の不正形式や品質チェックで指定問題数より少なくな
 
 次に実装するなら、以下を推奨する。
 
-1. **PR 1: Gemini 3系・Thinking設定更新**
+1. **PR 1: AI API保護 + Gemini 3系・Thinking設定更新**
 2. **PR 2: PDF 20MB統一・プライバシー文言修正**
-3. **PR 3: AI API公開運用リスク対策**
+3. **PR 3: URL取得方式統一**
 
 理由:
 
 - Geminiモデル設定が古いままだと、AI品質・コスト・失敗調査がすべてブレる。
+- ただし、Gemini API routeが無防備なままモデル更新だけを進めると、公開デプロイ時のコストリスクを残す。
 - PDF上限と外部送信説明は、ユーザー説明と実装仕様の信頼性に直結する。
-- 公開運用時のAPIコスト濫用は、機能不具合ではなく運用事故になる。
+- URL取得方式のdocs/実装不一致は、後続のセキュリティ・UX・テスト設計を不安定にする。
