@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Dialog,
   DialogContent,
@@ -23,23 +23,25 @@ interface TokenInputModalProps {
 export function TokenInputModal({ open, onClose }: TokenInputModalProps) {
   const [token, setToken] = useState("");
 
+  useEffect(() => {
+    if (!open) return;
+
+    const stored = localStorage.getItem(APP_ACCESS_TOKEN_STORAGE_KEY) ?? "";
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setToken(stored);
+  }, [open]);
+
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       onClose();
-    } else {
-      // Read the stored token when the modal opens
-      const stored = localStorage.getItem(APP_ACCESS_TOKEN_STORAGE_KEY) ?? "";
-      setToken(stored);
     }
   };
 
   const handleSave = () => {
     const trimmed = token.trim();
-    if (trimmed) {
-      localStorage.setItem(APP_ACCESS_TOKEN_STORAGE_KEY, trimmed);
-    } else {
-      localStorage.removeItem(APP_ACCESS_TOKEN_STORAGE_KEY);
-    }
+    if (!trimmed) return;
+
+    localStorage.setItem(APP_ACCESS_TOKEN_STORAGE_KEY, trimmed);
     onClose();
   };
 
