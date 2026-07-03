@@ -247,19 +247,19 @@ PR 1では `APP_ACCESS_TOKEN` による簡易トークンチェックを実装�
 - `NEXT_PUBLIC_APP_ACCESS_TOKEN` は使用禁止とする。
 - localStorage keyは `local-learning-quiz-generator:app-access-token` とする。
 - AI API呼び出し前にlocalStorageのtokenを確認する。
-- tokenが未保存の場合は、APIを呼び出す前にToken入力モーダルを表示する。
-- token保存済みの場合のみ、`X-App-Access-Token` headerを付与してAI APIを呼び出す。
-- 401 `UNAUTHORIZED` を受けた場合はToken入力モーダルを表示する。
+- localStorageにtokenが保存されている場合のみ、`X-App-Access-Token` headerを付与する。
+- localStorageにtokenが未保存の場合でも、初回はAI APIを呼び出す。
+- サーバーが401 `UNAUTHORIZED` を返した場合のみ、Token入力モーダルを表示する。
 - 401時は保存済みtokenが誤っている可能性があるため、モーダル上で再入力できるようにする。
 - 401時に保存済みtokenを自動削除しない。再入力が成功した場合のみ新しいtokenで上書きする。
-- 503 `CONFIGURATION_REQUIRED` を受けた場合はToken入力欄を表示しない。
+- サーバーが503 `CONFIGURATION_REQUIRED` を返した場合はToken入力欄を表示しない。
 - 503時は「サーバー側のAPP_ACCESS_TOKENが未設定です。管理者またはデプロイ設定を確認してください」と表示する。
 - 設定画面の新設はPR 1では行わない。
 - AI API routeは、`APP_ACCESS_TOKEN` が設定されている場合、header不一致なら401を返す。
 - 本番環境で `APP_ACCESS_TOKEN` が未設定の場合、AI API routeは503 `CONFIGURATION_REQUIRED` を返す。
 - 本番判定は `process.env.NODE_ENV === "production"` とする。
 - Vercel preview環境もNext.js実行時はproduction buildになるため、`APP_ACCESS_TOKEN` 未設定なら503を返す。
-- 開発環境では `APP_ACCESS_TOKEN` 未設定でも許可する。
+- 開発環境で `APP_ACCESS_TOKEN` 未設定の場合は、token未保存でもAI APIを利用できる。
 
 ### 対象API route
 
@@ -288,9 +288,11 @@ URL取得API `/api/fetch-url` はPR 3で新規実装するため、PR 3の時点
 
 - PR 1で `APP_ACCESS_TOKEN` チェックが実装されている。
 - `NEXT_PUBLIC_APP_ACCESS_TOKEN` が追加されていない。
-- token未保存時はAPI呼び出し前にToken入力モーダルが表示される。
-- 401時はToken入力モーダルが表示される。
+- token保存済みの場合のみ `X-App-Access-Token` headerが付与される。
+- token未保存でも初回AI API呼び出しが行われる。
+- 401時のみToken入力モーダルが表示される。
 - 503時はToken入力欄を表示せず、管理者向け設定エラーとして表示される。
+- 開発環境で `APP_ACCESS_TOKEN` 未設定の場合、token未保存でもAI APIが利用できる。
 - localStorage keyが `local-learning-quiz-generator:app-access-token` で統一されている。
 - 本番判定が `process.env.NODE_ENV === "production"` で統一されている。
 - 本番環境で `APP_ACCESS_TOKEN` 未設定の場合、AI API routeが503を返す。
@@ -377,10 +379,19 @@ PR 3ではサーバーAPI方式を採用する。
 - `/api/fetch-url` にはPR 1で作成した認証ヘルパーを適用する。
 - `/api/fetch-url` の上流取得先はJina Readerに固定する。
 - `/api/fetch-url` は対象URLをアプリサーバーから直接fetchしない。
-- 対象URLをJina Readerへ渡すURL生成は `buildJinaReaderUrl(targetUrl: string)` の専用関数に切り出す。
+- Jina Reader経由であっても、localhost/private IP/link-localに該当するURLはアプリ側で拒否する。
+- Jina Reader側の安全対策には依存しない。
+- `validateTargetUrl(rawUrl: string)` でURL validationを行う。
+- `validateTargetUrl()` は正規化済みの対象URL文字列を返す。
+- `https://r.jina.ai/` で始まる入力の拒否は `validateTargetUrl()` で行う。
+- 対象URLをJina Readerへ渡すURL生成は `buildJinaReaderUrl(validatedTargetUrl: string)` の専用関数に切り出す。
+- `buildJinaReaderUrl()` はvalidation済みURLのみを受け取る。
+- `buildJinaReaderUrl()` はURL validation、fetch、DNS解決を行わない。
 - `buildJinaReaderUrl()` では二重prefixを禁止する。
-- `buildJinaReaderUrl()` は、すでに `https://r.jina.ai/` で始まるURLを入力として受け取った場合、エラーにする。
 - クライアントはJina Readerを直接呼ばない。
+- DNS解決は対象URL本文取得のためではなく、SSRF緩和のvalidation目的でのみ行う。
+- DNS解決で得たIPに対してHTTP fetchしてはならない。
+- 本文取得はJina Reader経由に限定する。
 - `docs/architecture.md` のAPI route一覧を実装と一致させる。
 
 ### 完了条件
@@ -392,7 +403,10 @@ PR 3ではサーバーAPI方式を採用する。
 - クライアントから `https://r.jina.ai/` を直接fetchしていない。
 - `/api/fetch-url` が対象URLを直接fetchしていない。
 - Jina Reader URL生成が専用関数に分離されている。
+- URL validationが `validateTargetUrl()` に分離されている。
+- `validateTargetUrl()` と `buildJinaReaderUrl()` の責務が混在していない。
 - 二重prefixを作らないテストがある。
+- Jina Reader URLが入力された場合に拒否するテストがある。
 
 ---
 
@@ -412,6 +426,7 @@ PR 4では以下を実装する。
 - 保存直後、解析を自動で1回開始する。
 - 解析開始時は `analysisStatus: "pending"` とする。
 - 解析開始時は `analysisStartedAt` を保存する。
+- 解析開始時は `analysisPromptVersion: "keyword-summary-v1"` を保存する。
 - 成功時は `analysisStatus: "success"` とし、`analyzedAt` を保存する。
 - 失敗時は `analysisStatus: "failed"` とし、`analysisError` を保存する。
 - 失敗時のみ「再解析」ボタンを表示する。
@@ -428,8 +443,16 @@ PR 4では以下を実装する。
 - `analysisStatus?: "pending" | "success" | "failed"`
 - `analysisError?: string`
 - `analysisModel?: string`
+- `analysisPromptVersion?: string`
 - `analysisStartedAt?: Date`
 - `analyzedAt?: Date`
+
+### Date保存 / export / import方針
+
+- `analysisStartedAt` / `analyzedAt` / `generatedAt` はIndexedDB上ではDateとして保存する。
+- export時はISO stringへ変換する。
+- import時はISO stringをDateへ復元する。
+- Date復元に失敗した場合、該当日時フィールドは未設定として扱い、import自体は失敗させない。
 
 ### 完了条件
 
@@ -437,6 +460,7 @@ PR 4では以下を実装する。
 - 解析失敗ファイルを一覧で識別できる。
 - 解析中断ファイルを一覧で識別できる。
 - 再解析できる。
+- `analysisPromptVersion: "keyword-summary-v1"` が保存される。
 - 解析失敗ファイルからクイズ生成する場合、明確な警告が出る。
 - 解析中断ファイルからクイズ生成する場合、明確な警告が出る。
 - AI API一時障害があってもファイル保存はできる。
@@ -502,7 +526,8 @@ PR 4では以下を実装する。
 - 新規生成クイズに生成モデルが保存される。
 - fallbackで生成されたクイズを後から識別できる。
 - importしたクイズは `generationSource: "import"` で区別できる。
-- 新規生成クイズに `generationPromptVersion` が保存される。
+- 新規生成クイズに `generationPromptVersion: "quiz-generation-v1"` が保存される。
+- keyword/summary extractionのprompt versionはFileItemの `analysisPromptVersion` に保存される。
 - prompt全文やpayload全文がQuiz metadataに保存されていない。
 - 既存データは壊れない。
 - DB version update方針がdocsに追記されている。
@@ -549,6 +574,7 @@ PR 4では以下を実装する。
 - version 3追加後も既存クイズ・履歴が表示できる。
 - 新規フィールド未設定でもUIが落ちない。
 - export/importがv2相当データとv3相当データを扱える。
+- Date型フィールドのexport/import方針が実装されている。
 - migration失敗時に既存データを破壊しない。
 - migrationに関するユニット/統合テスト方針がある。
 
@@ -661,8 +687,10 @@ DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装�
 - 最大本文長: `AI_INPUT_LIMITS.maxUrlTextChars`、現行100,000文字
 - 100,000文字を超える場合はsilent truncateしない。
 - 100,000文字を超える場合は `URL_CONTENT_TOO_LARGE` としてエラー表示する。
-- Content-Lengthが取得できる場合、`Content-Length > 400_000` bytes なら本文取得前に `URL_CONTENT_TOO_LARGE` を返す。
-- Content-Lengthが取得できない場合は、本文読み取り後に100,000文字を超えた時点で `URL_CONTENT_TOO_LARGE` を返す。
+- Content-Length判定はJina ReaderレスポンスのContent-Lengthを対象とする。
+- 対象URLの元レスポンスContent-Lengthは、アプリサーバーでは直接取得しない。
+- Jina ReaderレスポンスのContent-Lengthが取得できる場合、`Content-Length > 400_000` bytes なら本文取得前に `URL_CONTENT_TOO_LARGE` を返す。
+- Jina ReaderレスポンスのContent-Lengthが取得できない場合は、本文読み取り後に100,000文字を超えた時点で `URL_CONTENT_TOO_LARGE` を返す。
 - timeout時は `URL_FETCH_TIMEOUT` としてエラー表示する。
 - 取得失敗時は `URL_FETCH_FAILED` としてエラー表示する。
 
@@ -671,7 +699,8 @@ DNS解決ベースの厳密チェックがVercel/Next.js runtime制約で実装�
 - 外部サービス応答遅延でUIが長時間固まらない。
 - 巨大ページ取得でメモリを過剰消費しない。
 - 100,000文字超過時にsilent truncateされない。
-- `Content-Length > 400_000` bytes の場合、本文取得前に拒否される。
+- Jina Readerレスポンスの `Content-Length > 400_000` bytes の場合、本文取得前に拒否される。
+- 対象URLの元レスポンスContent-Lengthを直接取得していない。
 
 ---
 
