@@ -125,6 +125,30 @@ async function readApiError(
     );
   }
 
+  if (code === "URL_VALIDATION_ERROR") {
+    const err = new Error(
+      errorData?.error || "無効なURLです。正しいURLを入力してください。"
+    );
+    (err as unknown as Record<string, unknown>).code = "URL_VALIDATION_ERROR";
+    return err;
+  }
+
+  if (code === "URL_FETCH_FAILED" || code === "URL_FETCH_TIMEOUT" || code === "URL_FETCH_EMPTY") {
+    const err = new Error(
+      errorData?.error || "URL本文の取得に失敗しました。"
+    );
+    (err as unknown as Record<string, unknown>).code = code;
+    return err;
+  }
+
+  if (code === "URL_CONTENT_TOO_LARGE") {
+    const err = new Error(
+      errorData?.error || "URL本文が長すぎます。"
+    );
+    (err as unknown as Record<string, unknown>).code = "URL_CONTENT_TOO_LARGE";
+    return err;
+  }
+
   const statusCode = code ? `${code}` : `HTTP ${response.status}`;
   return new Error(
     errorData?.error || `${fallbackMessage} (${statusCode})`
@@ -239,6 +263,17 @@ function shouldRethrowUserFacingError(error: unknown): boolean {
     return true;
   }
 
+  // Always rethrow URL fetch errors for user-friendly messages
+  if (
+    code === "URL_VALIDATION_ERROR" ||
+    code === "URL_FETCH_FAILED" ||
+    code === "URL_FETCH_TIMEOUT" ||
+    code === "URL_FETCH_EMPTY" ||
+    code === "URL_CONTENT_TOO_LARGE"
+  ) {
+    return true;
+  }
+
   return (
     error.message.includes("長すぎます") ||
     error.message.includes("大きすぎます") ||
@@ -344,6 +379,22 @@ export async function generateQuizzes(
     console.error("クイズ生成中にエラーが発生しました:", error);
     throw error;
   }
+}
+
+export async function fetchUrlContent(
+  url: string
+): Promise<{ content: string; normalizedUrl: string }> {
+  const response = await fetch("/api/fetch-url", {
+    method: "POST",
+    headers: buildHeaders(),
+    body: JSON.stringify({ url }),
+  });
+
+  if (!response.ok) {
+    throw await readApiError(response, "URL本文の取得に失敗しました");
+  }
+
+  return response.json();
 }
 
 // ArrayBufferをBase64に変換する関数

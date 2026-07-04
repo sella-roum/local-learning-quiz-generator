@@ -55,8 +55,25 @@ Data sent includes:
 
 When a user inputs a URL for content fetching:
 
-- The URL is sent to `r.jina.ai`
-- The fetched page content is returned and stored locally
+- The URL is sent to `/api/fetch-url` (server-side)
+- The server validates the URL (protocol check, private IP block, etc.) via `validateTargetUrl()`
+- The server fetches content via Jina Reader (`r.jina.ai`) — the server never directly fetches the target URL
+- The fetched page content is returned to the client and stored locally in IndexedDB
+- The application server does not permanently store the fetched content
+
+**SSRF Mitigation:**
+
+Initial SSRF mitigation is hostname/IP literal-based:
+- `localhost` and `.localhost` subdomains are blocked
+- Private IPv4 ranges are blocked: `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`
+- Private/special IPv6 addresses are blocked: `::1` (loopback), `fc00::/7` (unique-local), `fe80::/10` (link-local)
+- `https://r.jina.ai/` prefixed URLs are rejected (prevents Jina Reader proxy bypass)
+- Only `http:` and `https:` protocols are allowed
+
+**Known Limitations:**
+- This implementation does NOT perform DNS resolution-based private IP checks
+- DNS rebinding attacks are not mitigated in this initial implementation
+- These limitations are acceptable for personal/small-team use but should be addressed for public deployments
 
 ### PDF Processing
 
@@ -76,7 +93,7 @@ PDF files are sent directly to the Gemini API as `application/pdf` inlineData. N
 
 The application supports optional shared-secret protection for AI API routes:
 
-- `APP_ACCESS_TOKEN` environment variable controls access to `/api/generate-quiz` and `/api/extract-keywords-summary`
+- `APP_ACCESS_TOKEN` environment variable controls access to `/api/generate-quiz`, `/api/extract-keywords-summary`, and `/api/fetch-url`
 - In production: if `APP_ACCESS_TOKEN` is not set, routes return 503 `CONFIGURATION_REQUIRED`
 - If set, requests must include a matching `X-App-Access-Token` header, otherwise 401 `UNAUTHORIZED` is returned
 - In development, no token is required if `APP_ACCESS_TOKEN` is not set
@@ -113,3 +130,8 @@ See `AGENTS.md` for the full logging policy.
 - [x] External API usage is documented in UI
 - [x] PDF direct-send policy is documented
 - [x] APP_ACCESS_TOKEN protection available for production deployments
+- [x] URL fetch API validates target URL (protocol, private IP, localhost blocked)
+- [x] URL fetch API uses Jina Reader proxy, never directly fetches target URL
+- [x] URL content size limit enforced server-side
+- [x] URL fetch API does not log full content or target URL in production
+- [x] Client never directly accesses Jina Reader

@@ -11,7 +11,7 @@ A web application that automatically creates 4-choice quizzes from local text, i
 ## Features
 
 - **File upload**: Upload text (.txt), image (.jpg, .jpeg, .png), and PDF (.pdf) files
-- **URL content fetching**: Fetch content from URLs using Jina Reader
+- **URL content fetching**: Fetch content from URLs via the application's `/api/fetch-url` endpoint (which uses Jina Reader server-side)
 - **AI content analysis**: Extract keywords, summaries, and structure via Google Gemini
 - **AI quiz generation**: Generate 4-choice quizzes with configurable count, difficulty, and category
 - **Single/multi file quiz creation**: Create quizzes from one file or multiple files at once
@@ -29,7 +29,7 @@ A web application that automatically creates 4-choice quizzes from local text, i
 | Text (.txt) | ✅ | Direct text content |
 | PDF (.pdf) | ✅ | Sent directly to Gemini as `inlineData` — no local PDF.js extraction |
 | Image (.jpg, .jpeg, .png) | ✅ | Sent as base64 to Gemini |
-| URL | ✅ | Content fetched via Jina Reader, then processed as text |
+| URL | ✅ | Content fetched via `/api/fetch-url` (Jina Reader server-side), then processed as text |
 
 ## How It Works
 
@@ -47,7 +47,7 @@ A web application that automatically creates 4-choice quizzes from local text, i
 | Service | Purpose | Data Sent |
 |---|---|---|
 | Google Gemini API | Keyword extraction, summary, quiz generation | File contents, extracted metadata |
-| Jina Reader (`r.jina.ai`) | URL content fetching | URL, page content |
+| Jina Reader (`r.jina.ai`) | URL content fetching (via `/api/fetch-url`) | URL, page content |
 
 ### PDF Processing Policy
 
@@ -78,7 +78,8 @@ All of the above are stored in your browser's IndexedDB and are not retained on 
 - For **PDF files**: the entire PDF is base64-encoded and sent as `inlineData` to Gemini.
 - For **image files**: the image is base64-encoded and sent as `inlineData` to Gemini.
 - For **URL content**: the fetched page text is sent to Gemini via the same process as text files.
-- **Jina Reader** (`r.jina.ai`): When fetching URL content, the URL and page content are sent to this external service.
+- **URL fetching flow**: The client sends a URL to `/api/fetch-url`, which validates the URL and fetches content via Jina Reader (`r.jina.ai`). The application server does not permanently store the fetched content.
+- **Jina Reader** (`r.jina.ai`): When fetching URL content, the URL and page content are sent to this external service from the server side. The client does not directly contact Jina Reader.
 
 ## Local Development
 
@@ -117,7 +118,7 @@ cp .env.example .env.local
 
 #### APP_ACCESS_TOKEN (API Route Protection)
 
-`APP_ACCESS_TOKEN` provides a simple shared-secret mechanism to protect AI API routes from unauthorized use in production. Key points:
+`APP_ACCESS_TOKEN` provides a simple shared-secret mechanism to protect AI API routes and URL fetch API route from unauthorized use in production. Key points:
 
 - **Local development**: If `APP_ACCESS_TOKEN` is not set, AI APIs work without a token.
 - **Production**: If `APP_ACCESS_TOKEN` is not set in production, the AI API routes return HTTP 503.

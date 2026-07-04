@@ -48,6 +48,10 @@ src/
 │   ├── storage-usage.ts    # Storage usage tracking
 │   ├── utils.ts            # General utilities (date, formatting)
 │   ├── limits.ts           # Input size limits validation
+│   ├── server/             # Server-only utilities
+│   │   ├── app-access-token.ts # APP_ACCESS_TOKEN verification
+│   │   ├── url-fetch.ts        # URL validation and Jina Reader URL construction
+│   │   └── ...                 # Other server utilities
 │   └── ...                 # Other helpers
 ```
 
@@ -121,4 +125,20 @@ The application configures CORS for API routes using the `FRONTEND_URL` environm
 
 ## Jina Reader
 
-URL content fetching uses the Jina Reader API (`r.jina.ai`). The URL and page content are sent to this external service. See privacy notice in the UI.
+URL content fetching uses the Jina Reader API (`r.jina.ai`). The flow is:
+
+1. Client sends a URL to `/api/fetch-url` (POST)
+2. Server validates the URL (protocol, hostname, private IP checks via `validateTargetUrl()`)
+3. Server builds a Jina Reader URL via `buildJinaReaderUrl()` and fetches content
+4. Server validates content size and returns the text to the client
+5. Client processes the text as a file for quiz generation
+
+**Key design decisions:**
+
+- The client never directly contacts `r.jina.ai` — all URL fetching goes through `/api/fetch-url`
+- The server never directly fetches the target URL — all fetching goes through Jina Reader
+- URL validation and Jina Reader URL construction are separated into `validateTargetUrl()` and `buildJinaReaderUrl()` in `src/lib/server/url-fetch.ts`
+- `/api/fetch-url` is protected by `APP_ACCESS_TOKEN` (same as other API routes)
+- The application server does not permanently store fetched URL content
+
+See privacy notice in the UI for details about data transmission.
