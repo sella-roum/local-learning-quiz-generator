@@ -6,6 +6,8 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { db, type FileItem } from "@/lib/db";
 import { extractKeywordsAndSummary } from "@/lib/api-utils";
+import { analyzeFileItem } from "@/lib/file-analysis";
+import { PROMPT_VERSIONS } from "@/lib/prompt-versions";
 import { assertFileSizeWithinLimit, assertTextWithinLimit, AI_INPUT_LIMITS } from "@/lib/limits";
 import { Loader2, Upload, FileText, Image as ImageIcon, FileType } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -79,27 +81,71 @@ export const FileUpload = forwardRef<HTMLDivElement, FileUploadProps>(
 
         setProgress(40);
 
-        // キーワードと概要抽出APIを呼び出す
-        const { keywords, summary, structure } =
-          await extractKeywordsAndSummary(file, fileContent);
-
-        setProgress(80);
-
-        // ファイル情報をIndexedDBに保存
+        // 先にファイルをIndexedDBに保存
+        const now = new Date();
         const fileItem: FileItem = {
           name: file.name,
           type: file.type,
           size: file.size,
           blob: file,
           extractedText,
-          keywords,
-          summary,
-          structure, // 構成情報を追加
-          uploadedAt: new Date(),
+          keywords: [],
+          summary: "",
+          structure: "",
+          uploadedAt: now,
+          analysisStatus: "pending",
+          analysisStartedAt: now,
+          analysisPromptVersion: PROMPT_VERSIONS.keywordSummary,
         };
 
         const fileId = await db.files.add(fileItem);
-        fileItem.id = fileId; // IDを設定
+        fileItem.id = fileId;
+
+        setProgress(60);
+
+        // AI解析を実行
+        try {
+          const fileObj = file;
+          const result = await extractKeywordsAndSummary(fileObj, fileContent);
+
+          await db.files.update(fileId, {
+            keywords: result.keywords,
+            summary: result.summary,
+            structure: result.structure,
+            analysisStatus: "success",
+            analysisError: undefined,
+            analysisModel: result.modelId,
+            analysisPromptVersion: PROMPT_VERSIONS.keywordSummary,
+            analyzedAt: new Date(),
+          });
+
+          fileItem.keywords = result.keywords;
+          fileItem.summary = result.summary;
+          fileItem.structure = result.structure;
+          fileItem.analysisStatus = "success";
+          fileItem.analysisModel = result.modelId;
+          fileItem.analyzedAt = new Date();
+        } catch (error) {
+          const errorMessage = error instanceof Error ? error.message : "AI解析に失敗しました";
+          await db.files.update(fileId, {
+            analysisStatus: "failed",
+            analysisError: errorMessage,
+          });
+          fileItem.analysisStatus = "failed";
+          fileItem.analysisError = errorMessage;
+          // ファイル保存は成功として扱う
+          onUploadComplete(fileItem);
+          onError(
+            `ファイルは保存しましたが、AI解析に失敗しました。後で再解析できます。: ${errorMessage}`,
+            error
+          );
+          setIsUploading(false);
+          setProgress(0);
+          if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+          }
+          return;
+        }
 
         setProgress(100);
 

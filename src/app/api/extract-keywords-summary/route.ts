@@ -23,6 +23,7 @@ export async function OPTIONS() {
 
 // POSTリクエストハンドラ
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   try {
     verifyAppAccessToken(request);
 
@@ -31,21 +32,21 @@ export async function POST(request: NextRequest) {
     // --- 入力チェック ---
     if (!fileContent) {
       return jsonWithCors(
-        { error: "ファイル内容が提供されていません" },
+        { error: { message: "ファイル内容が提供されていません", code: "VALIDATION_ERROR", status: 400 } },
         { status: 400 },
         [...corsMethods]
       );
     }
     if (!fileType) {
       return jsonWithCors(
-        { error: "ファイルタイプが指定されていません" },
+        { error: { message: "ファイルタイプが指定されていません", code: "VALIDATION_ERROR", status: 400 } },
         { status: 400 },
         [...corsMethods]
       );
     }
     if (typeof fileType !== "string" || typeof fileContent !== "string") {
       return jsonWithCors(
-        { error: "不正なリクエスト形式です" },
+        { error: { message: "不正なリクエスト形式です", code: "VALIDATION_ERROR", status: 400 } },
         { status: 400 },
         [...corsMethods]
       );
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
     const payloadError = validatePayloadSize(fileType, fileContent);
     if (payloadError) {
       return jsonWithCors(
-        { error: payloadError },
+        { error: { message: payloadError, code: "AI_PAYLOAD_TOO_LARGE", status: 413 } },
         { status: 413 },
         [...corsMethods]
       );
@@ -125,7 +126,7 @@ export async function POST(request: NextRequest) {
       typeof result.structure !== "string"
     ) {
       return jsonWithCors(
-        { error: "AIからの応答形式が不正です。" },
+        { error: { message: "AIからの応答形式が不正です。", code: "AI_PROVIDER_ERROR", status: 500 } },
         { status: 500 },
         [...corsMethods]
       );
@@ -133,11 +134,16 @@ export async function POST(request: NextRequest) {
 
     return jsonWithCors(
       {
-        keywords: result.keywords,
-        summary: result.summary,
-        structure: result.structure,
-        modelId,
-        fallbackUsed,
+        data: {
+          keywords: result.keywords,
+          summary: result.summary,
+          structure: result.structure,
+        },
+        meta: {
+          modelId,
+          fallbackUsed,
+          elapsedMs: Date.now() - startedAt,
+        },
       },
       { status: 200 },
       [...corsMethods]
@@ -154,10 +160,14 @@ export async function POST(request: NextRequest) {
     });
     return jsonWithCors(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : "サーバー内部で予期せぬエラーが発生しました",
+        error: {
+          message:
+            error instanceof Error
+              ? error.message
+              : "サーバー内部で予期せぬエラーが発生しました",
+          code: "INTERNAL_ERROR",
+          status: 500,
+        },
       },
       { status: 500 },
       [...corsMethods]

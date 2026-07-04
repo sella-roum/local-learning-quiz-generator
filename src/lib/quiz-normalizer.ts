@@ -16,6 +16,8 @@ export interface GenerateQuizNormalized {
   category: string;
   difficulty: "easy" | "medium" | "hard";
   keyword: string;
+  generationModel?: string;
+  fallbackUsed?: boolean;
 }
 
 function createQuizId(): string {

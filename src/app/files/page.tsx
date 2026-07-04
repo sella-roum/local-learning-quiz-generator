@@ -11,6 +11,7 @@ import { UrlContentFetcher } from "@/components/url-content-fetcher";
 import { TokenInputModal } from "@/components/token-input-modal";
 import { db, type FileItem } from "@/lib/db";
 import { useLiveQuery } from "dexie-react-hooks";
+import { analyzeFileItem } from "@/lib/file-analysis";
 import {
   AlertCircle,
   Upload,
@@ -39,6 +40,7 @@ export default function FilesPage() {
     useState<FileItem | null>(null);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [showTokenModal, setShowTokenModal] = useState(false);
+  const [reanalyzingFileIds, setReanalyzingFileIds] = useState<number[]>([]);
   const files = useLiveQuery(() =>
     db.files.orderBy("uploadedAt").reverse().toArray()
   );
@@ -95,6 +97,31 @@ export default function FilesPage() {
   const handleUploadComplete = (fileItem?: FileItem) => {
     if (fileItem) {
       setRecentlyUploadedFile(fileItem);
+    }
+  };
+
+  const handleReanalyze = async (fileId: number) => {
+    setReanalyzingFileIds((prev) => [...prev, fileId]);
+    setError(null);
+    try {
+      const file = await db.files.get(fileId);
+      if (!file) {
+        setError("ファイルが見つかりません");
+        setReanalyzingFileIds((prev) => prev.filter((id) => id !== fileId));
+        return;
+      }
+      let fileContent: string | ArrayBuffer;
+      if (file.type.startsWith("text/")) {
+        fileContent = file.extractedText || "";
+      } else {
+        fileContent = await file.blob.arrayBuffer();
+      }
+      await analyzeFileItem(file, fileContent);
+    } catch (error) {
+      console.error("再解析中にエラーが発生しました:", error);
+      setError("再解析中にエラーが発生しました");
+    } finally {
+      setReanalyzingFileIds((prev) => prev.filter((id) => id !== fileId));
     }
   };
 
@@ -193,6 +220,8 @@ export default function FilesPage() {
                 onCreateQuiz={handleCreateQuiz}
                 onDeleteFile={handleDeleteFile}
                 onCreateMultiQuiz={handleCreateMultiQuiz}
+                onReanalyze={handleReanalyze}
+                reanalyzingFileIds={reanalyzingFileIds}
               />
               <Card className="mt-4 bg-muted/30">
                 <CardContent className="p-4">

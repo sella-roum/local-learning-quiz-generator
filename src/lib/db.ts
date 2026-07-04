@@ -12,6 +12,13 @@ export interface FileItem {
   summary?: string; // 概要を追加
   structure?: string; // 追加: ファイルの内容の構成
   uploadedAt: Date;
+  // v3: 解析状態
+  analysisStatus?: "pending" | "success" | "failed";
+  analysisError?: string;
+  analysisModel?: string;
+  analysisPromptVersion?: string;
+  analysisStartedAt?: Date;
+  analyzedAt?: Date;
 }
 
 // クイズの型定義
@@ -25,6 +32,17 @@ export interface Quiz {
   explanation?: string; // 解説を追加
   createdAt: Date;
   updatedAt: Date;
+  // v3: 生成メタデータ
+  sourceFileName?: string;
+  generationModel?: string;
+  generationPromptVersion?: string;
+  generationOptions?: {
+    difficulty?: "easy" | "medium" | "hard";
+    requestedCount?: number;
+  };
+  generatedAt?: Date;
+  generationSource?: "single-file" | "multi-file" | "import" | "manual";
+  fallbackUsed?: boolean;
 }
 
 // 回答結果の型定義
@@ -55,9 +73,19 @@ export interface Session {
  * v1 (initial):
  * - Initial local quiz database with basic stores
  *
- * v2 (current):
+ * v2:
  * - files / quizzes / results / sessions stores
  * - quiz.category, session.category, session.totalQuestions are used by current UI
+ *
+ * v3 (current):
+ * - FileItem: analysisStatus, analysisError, analysisModel, analysisPromptVersion,
+ *   analysisStartedAt, analyzedAt — AI解析状態を追加
+ * - Quiz: sourceFileName, generationModel, generationPromptVersion, generationOptions,
+ *   generatedAt, generationSource, fallbackUsed — Quiz生成メタデータを追加
+ * - All new fields are optional; existing v2 records remain fully compatible
+ * - No existing records are deleted or forced-upgraded
+ * - Date fields are stored as Date in IndexedDB;
+ *   converted to ISO string only during export
  *
  * Migration policy:
  * - Do not mutate existing user data without an explicit migration plan.
@@ -78,6 +106,12 @@ class QuizDatabase extends Dexie {
     this.version(2).stores({
       files: "++id, name, type, uploadedAt",
       quizzes: "++id, fileId, category, createdAt, updatedAt",
+      results: "++id, quizId, isCorrect, answeredAt, sessionId",
+      sessions: "id, startedAt, endedAt, category",
+    });
+    this.version(3).stores({
+      files: "++id, name, type, uploadedAt, analysisStatus, analysisStartedAt, analyzedAt",
+      quizzes: "++id, fileId, category, createdAt, updatedAt, generationModel, generatedAt, generationSource",
       results: "++id, quizId, isCorrect, answeredAt, sessionId",
       sessions: "id, startedAt, endedAt, category",
     });

@@ -1,32 +1,38 @@
 import type { Quiz } from "@/lib/db";
 
-// エクスポート用のクイズ型定義
 export interface ExportedQuiz {
   category: string;
   question: string;
   options: string[];
   correctOptionIndex: number;
   explanation?: string;
+  // v3: 生成メタデータ
+  sourceFileName?: string;
+  generationModel?: string;
+  generationPromptVersion?: string;
+  generationOptions?: {
+    difficulty?: "easy" | "medium" | "hard";
+    requestedCount?: number;
+  };
+  generatedAt?: string;
+  generationSource?: "single-file" | "multi-file" | "import" | "manual";
+  fallbackUsed?: boolean;
 }
 
-// エクスポートファイルの型定義
 export interface QuizExportFile {
   version: string;
   exportedAt: string;
   quizzes: ExportedQuiz[];
 }
 
-// インポート結果
 export interface QuizImportResult {
   addedCount: number;
   skippedDuplicateCount: number;
   rejectedCount: number;
 }
 
-// 現在のエクスポートバージョン
 export const EXPORT_VERSION = "1.0";
 
-// クイズをエクスポート用の形式に変換する関数
 export function convertQuizToExportFormat(quiz: Quiz): ExportedQuiz {
   return {
     category: quiz.category || "一般",
@@ -34,10 +40,21 @@ export function convertQuizToExportFormat(quiz: Quiz): ExportedQuiz {
     options: [...quiz.options],
     correctOptionIndex: quiz.correctOptionIndex,
     explanation: quiz.explanation,
+    sourceFileName: quiz.sourceFileName,
+    generationModel: quiz.generationModel,
+    generationPromptVersion: quiz.generationPromptVersion,
+    generationOptions: quiz.generationOptions
+      ? { ...quiz.generationOptions }
+      : undefined,
+    generatedAt:
+      quiz.generatedAt instanceof Date
+        ? quiz.generatedAt.toISOString()
+        : undefined,
+    generationSource: quiz.generationSource,
+    fallbackUsed: quiz.fallbackUsed,
   };
 }
 
-// エクスポート用のJSONを生成する関数
 export function generateExportJson(quizzes: Quiz[]): string {
   const exportData: QuizExportFile = {
     version: EXPORT_VERSION,
@@ -48,13 +65,6 @@ export function generateExportJson(quizzes: Quiz[]): string {
   return JSON.stringify(exportData, null, 2);
 }
 
-/**
- * Creates a stable key for duplicate detection based on trimmed quiz content.
- *
- * The input type is deliberately defensive (accepting unknown) because
- * imported data comes from external JSON files that may contain malformed
- * fields at runtime. This function will never throw.
- */
 export function createQuizDuplicateKey(input: {
   question?: unknown;
   options?: unknown;
@@ -78,7 +88,6 @@ export function createQuizDuplicateKey(input: {
   });
 }
 
-// JSONファイルをダウンロードする関数
 export function downloadJson(jsonString: string, filename: string): void {
   const blob = new Blob([jsonString], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -91,7 +100,6 @@ export function downloadJson(jsonString: string, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-// インポートされたJSONを検証する関数
 export function validateImportedJson(jsonString: string): {
   valid: boolean;
   data?: QuizExportFile;
@@ -100,7 +108,6 @@ export function validateImportedJson(jsonString: string): {
   try {
     const data = JSON.parse(jsonString);
 
-    // バージョンチェック
     if (!data.version || data.version !== EXPORT_VERSION) {
       return {
         valid: false,
@@ -108,7 +115,6 @@ export function validateImportedJson(jsonString: string): {
       };
     }
 
-    // 必須フィールドのチェック
     if (!data.quizzes || !Array.isArray(data.quizzes)) {
       return {
         valid: false,
@@ -116,7 +122,6 @@ export function validateImportedJson(jsonString: string): {
       };
     }
 
-    // 各クイズのフォーマットチェック
     for (let i = 0; i < data.quizzes.length; i++) {
       const quiz = data.quizzes[i];
 
@@ -165,10 +170,21 @@ export function validateImportedJson(jsonString: string): {
   }
 }
 
-// インポートされたクイズをデータベース用の形式に変換する関数
 export function convertImportedQuizToDbFormat(
   importedQuiz: ExportedQuiz
 ): Omit<Quiz, "id"> {
+  let generatedAt: Date | undefined;
+  if (typeof importedQuiz.generatedAt === "string") {
+    try {
+      generatedAt = new Date(importedQuiz.generatedAt);
+      if (Number.isNaN(generatedAt.getTime())) {
+        generatedAt = undefined;
+      }
+    } catch {
+      generatedAt = undefined;
+    }
+  }
+
   return {
     category: importedQuiz.category || "一般",
     question: importedQuiz.question,
@@ -177,5 +193,14 @@ export function convertImportedQuizToDbFormat(
     explanation: importedQuiz.explanation,
     createdAt: new Date(),
     updatedAt: new Date(),
+    sourceFileName: importedQuiz.sourceFileName,
+    generationModel: importedQuiz.generationModel,
+    generationPromptVersion: importedQuiz.generationPromptVersion,
+    generationOptions: importedQuiz.generationOptions
+      ? { ...importedQuiz.generationOptions }
+      : undefined,
+    generatedAt,
+    generationSource: "import",
+    fallbackUsed: importedQuiz.fallbackUsed,
   };
 }

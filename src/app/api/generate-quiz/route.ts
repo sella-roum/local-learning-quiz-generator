@@ -36,6 +36,7 @@ interface GeneratedQuiz {
 
 // POSTリクエストハンドラ
 export async function POST(request: NextRequest) {
+  const startedAt = Date.now();
   try {
     verifyAppAccessToken(request);
 
@@ -45,7 +46,7 @@ export async function POST(request: NextRequest) {
     // --- 入力チェック ---
     if (!keywords || !Array.isArray(keywords) || keywords.length === 0) {
       return jsonWithCors(
-        { error: "キーワードが提供されていません" },
+        { error: { message: "キーワードが提供されていません", code: "VALIDATION_ERROR", status: 400 } },
         { status: 400 },
         [...corsMethods]
       );
@@ -59,21 +60,21 @@ export async function POST(request: NextRequest) {
       (generationOptions.count as number) <= 0
     ) {
       return jsonWithCors(
-        { error: "生成オプションが提供されていません" },
+        { error: { message: "生成オプションが提供されていません", code: "VALIDATION_ERROR", status: 400 } },
         { status: 400 },
         [...corsMethods]
       );
     }
     if (!fileContent || !fileType) {
       return jsonWithCors(
-        { error: "ファイル内容またはファイルタイプが提供されていません" },
+        { error: { message: "ファイル内容またはファイルタイプが提供されていません", code: "VALIDATION_ERROR", status: 400 } },
         { status: 400 },
         [...corsMethods]
       );
     }
     if (typeof fileType !== "string" || typeof fileContent !== "string") {
       return jsonWithCors(
-        { error: "不正なリクエスト形式です" },
+        { error: { message: "不正なリクエスト形式です", code: "VALIDATION_ERROR", status: 400 } },
         { status: 400 },
         [...corsMethods]
       );
@@ -83,7 +84,7 @@ export async function POST(request: NextRequest) {
     const payloadError = validatePayloadSize(fileType, fileContent);
     if (payloadError) {
       return jsonWithCors(
-        { error: payloadError },
+        { error: { message: payloadError, code: "AI_PAYLOAD_TOO_LARGE", status: 413 } },
         { status: 413 },
         [...corsMethods]
       );
@@ -218,14 +219,22 @@ export async function POST(request: NextRequest) {
 
     if (generatedQuizzes.length === 0) {
       return jsonWithCors(
-        { error: "AIからの応答形式が不正です (有効データなし)。" },
+        { error: { message: "AIからの応答形式が不正です (有効データなし)。", code: "AI_PROVIDER_ERROR", status: 500 } },
         { status: 500 },
         [...corsMethods]
       );
     }
 
     return jsonWithCors(
-      { quizzes: generatedQuizzes, modelId, fallbackUsed },
+      {
+        data: { quizzes: generatedQuizzes },
+        meta: {
+          modelId,
+          fallbackUsed,
+          rejectedCount: 0,
+          elapsedMs: Date.now() - startedAt,
+        },
+      },
       { status: 200 },
       [...corsMethods]
     );
@@ -241,10 +250,14 @@ export async function POST(request: NextRequest) {
     });
     return jsonWithCors(
       {
-        error:
-          error instanceof Error
-            ? error.message
-            : "クイズ生成中に予期せぬエラーが発生しました",
+        error: {
+          message:
+            error instanceof Error
+              ? error.message
+              : "クイズ生成中に予期せぬエラーが発生しました",
+          code: "INTERNAL_ERROR",
+          status: 500,
+        },
       },
       { status: 500 },
       [...corsMethods]

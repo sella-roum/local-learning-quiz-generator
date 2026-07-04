@@ -62,6 +62,8 @@ import {
   trimQuizzesToCount,
 } from "@/lib/quiz-generation";
 import { checkQuizQuality } from "@/lib/quiz-quality";
+import { shouldWarnBeforeGeneration } from "@/lib/file-analysis";
+import { PROMPT_VERSIONS } from "@/lib/prompt-versions";
 import { useLiveQuery } from "dexie-react-hooks";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -104,6 +106,7 @@ export default function CreateMultiQuizPage() {
   const [editingQuizIndex, setEditingQuizIndex] = useState<number | null>(null);
   const [qualityWarning, setQualityWarning] = useState<string | null>(null);
   const [qualityWarningConfirmed, setQualityWarningConfirmed] = useState(false);
+  const [analysisWarningConfirmed, setAnalysisWarningConfirmed] = useState(false);
 
   // 既存のカテゴリを取得
   const categories = useLiveQuery(async () => {
@@ -142,6 +145,19 @@ export default function CreateMultiQuizPage() {
   // クイズを自動生成する関数
   const handleGenerateQuizzes = useCallback(async () => {
     if (files.length === 0) return;
+
+    // 解析失敗/中断ファイルの場合は警告
+    const problematicFiles = files.filter((f) => shouldWarnBeforeGeneration(f));
+    if (problematicFiles.length > 0 && !analysisWarningConfirmed) {
+      const names = problematicFiles.slice(0, 3).map((f) => f.name).join(", ");
+      const suffix = problematicFiles.length > 3 ? ` 他${problematicFiles.length - 3}件` : "";
+      setError(
+        `${problematicFiles.length}件のファイルの解析に失敗しているか、解析が中断されています (${names}${suffix})。解析結果が不足しているため、生成品質が下がる可能性があります。もう一度「クイズを自動生成」をクリックすると続行します。`
+      );
+      setAnalysisWarningConfirmed(true);
+      return;
+    }
+    setAnalysisWarningConfirmed(false);
 
     setIsLoading(true);
     setError(null);
@@ -186,10 +202,7 @@ export default function CreateMultiQuizPage() {
           type: file.type,
         });
 
-        const {
-          quizzes,
-          rejectedCount: apiRejectedCount,
-        } = await generateQuizzes(
+        const genResult = await generateQuizzes(
           fileObject,
           fileContent,
           file.keywords,
@@ -205,11 +218,15 @@ export default function CreateMultiQuizPage() {
           }
         );
 
-        // ファイル情報を各クイズに追加
-        const quizzesWithFileInfo = quizzes.map((quiz) => ({
+        totalRejected += genResult.rejectedCount;
+
+        // ファイル情報と生成メタデータを各クイズに追加
+        const quizzesWithFileInfo = genResult.quizzes.map((quiz) => ({
           ...quiz,
           fileId: file.id,
           fileName: file.name,
+          generationModel: genResult.modelId,
+          fallbackUsed: genResult.fallbackUsed,
         }));
 
         // 正規化: options を string[] に統一し、不正なデータを除外
@@ -226,7 +243,7 @@ export default function CreateMultiQuizPage() {
           difficulty: generationOptions.difficulty,
         });
 
-        totalRejected += apiRejectedCount + localRejectedCount;
+        totalRejected += localRejectedCount;
 
         // 割当数を超えた分をトリミング
         const trimmedForFile = trimQuizzesToCount(
@@ -292,7 +309,7 @@ export default function CreateMultiQuizPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [files, generationOptions, newCategory]);
+  }, [files, generationOptions, newCategory, analysisWarningConfirmed]);
 
   // クイズを保存する関数
   const handleSaveQuizzes = useCallback(async () => {
@@ -367,7 +384,7 @@ export default function CreateMultiQuizPage() {
         return;
       }
 
-      // 正規化済みクイズをDB保存
+      // 正規化済みクイズをDB保存（生成メタデータを含む）
       const quizzes = normalizedQuizzes.map((quiz) => ({
         fileId: quiz.fileId,
         category: quiz.category || "",
@@ -377,6 +394,16 @@ export default function CreateMultiQuizPage() {
         explanation: quiz.explanation || "",
         createdAt: new Date(),
         updatedAt: new Date(),
+        sourceFileName: quiz.fileName,
+        generationModel: quiz.generationModel,
+        generationPromptVersion: PROMPT_VERSIONS.quizGeneration,
+        generationOptions: {
+          difficulty: generationOptions.difficulty,
+          requestedCount: generationOptions.count,
+        },
+        generatedAt: new Date(),
+        generationSource: "multi-file" as const,
+        fallbackUsed: quiz.fallbackUsed,
       }));
 
       await db.quizzes.bulkAdd(quizzes as Quiz[]);
@@ -387,7 +414,7 @@ export default function CreateMultiQuizPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [quizzesToSave, generationOptions.category, generationOptions.difficulty, newCategory, qualityWarningConfirmed, router]);
+  }, [quizzesToSave, generationOptions.category, generationOptions.difficulty, generationOptions.count, newCategory, qualityWarningConfirmed, router]);
 
   // カテゴリ選択の処理
   const handleCategorySelect = (category: string) => {

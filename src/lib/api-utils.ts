@@ -10,6 +10,30 @@ export type GenerateQuiz = GenerateQuizNormalized;
 export interface GenerateQuizzesResult {
   quizzes: GenerateQuiz[];
   rejectedCount: number;
+  modelId?: string;
+  fallbackUsed?: boolean;
+}
+
+interface ApiSuccessResponse<TData, TMeta = ApiResponseMeta> {
+  data: TData;
+  meta?: TMeta;
+}
+
+interface ApiResponseMeta {
+  modelId?: string;
+  fallbackUsed?: boolean;
+  rejectedCount?: number;
+  elapsedMs?: number;
+}
+
+interface ApiErrorEnvelope {
+  error?: string | {
+    message?: string;
+    code?: string;
+    status?: number;
+    retryable?: boolean;
+  };
+  code?: string;
 }
 
 interface GenerateQuizOptions {
@@ -36,11 +60,6 @@ interface GenerateQuizRequestBody {
 interface ExtractKeywordsRequestBody {
   fileContent: string;
   fileType: string;
-}
-
-interface ApiErrorResponse {
-  error?: string;
-  code?: string;
 }
 
 function getStoredToken(): string | null {
@@ -71,7 +90,7 @@ async function readApiError(
   response: Response,
   fallbackMessage: string
 ): Promise<Error> {
-  let errorData: ApiErrorResponse | null = null;
+  let errorData: ApiErrorEnvelope | null = null;
 
   try {
     errorData = await response.json();
@@ -79,12 +98,34 @@ async function readApiError(
     errorData = null;
   }
 
-  const code = errorData?.code;
+  // Support both new { error: { message, code } } and old { error: string, code? } formats
+  const getMessage = (): string | undefined => {
+    if (!errorData) return undefined;
+    if (typeof errorData.error === "object" && errorData.error !== null) {
+      return errorData.error.message;
+    }
+    if (typeof errorData.error === "string") {
+      return errorData.error;
+    }
+    return undefined;
+  };
+
+  const getCode = (): string | undefined => {
+    if (!errorData) return undefined;
+    if (typeof errorData.error === "object" && errorData.error !== null) {
+      return errorData.error.code || errorData.code;
+    }
+    return errorData.code;
+  };
+
+  const code = getCode();
+
+  const errMsg = getMessage();
 
   // URL系error codeは汎用413/502判定より前に処理する
   if (code === "URL_VALIDATION_ERROR") {
     const err = new Error(
-      errorData?.error || "無効なURLです。正しいURLを入力してください。"
+      errMsg || "無効なURLです。正しいURLを入力してください。"
     );
     (err as unknown as Record<string, unknown>).code = "URL_VALIDATION_ERROR";
     return err;
@@ -95,13 +136,13 @@ async function readApiError(
     code === "URL_FETCH_TIMEOUT" ||
     code === "URL_FETCH_EMPTY"
   ) {
-    const err = new Error(errorData?.error || "URL本文の取得に失敗しました。");
+    const err = new Error(errMsg || "URL本文の取得に失敗しました。");
     (err as unknown as Record<string, unknown>).code = code;
     return err;
   }
 
   if (code === "URL_CONTENT_TOO_LARGE") {
-    const err = new Error(errorData?.error || "URL本文が長すぎます。");
+    const err = new Error(errMsg || "URL本文が長すぎます。");
     (err as unknown as Record<string, unknown>).code = "URL_CONTENT_TOO_LARGE";
     return err;
   }
@@ -138,7 +179,7 @@ async function readApiError(
 
   if (response.status === 502 || code === "AI_PROVIDER_ERROR") {
     const err = new Error(
-      errorData?.error || "Gemini API側でエラーが発生しました。時間をおいて再試行してください。"
+      errMsg || "Gemini API側でエラーが発生しました。時間をおいて再試行してください。"
     );
     (err as unknown as Record<string, unknown>).code = "AI_PROVIDER_ERROR";
     return err;
@@ -152,14 +193,14 @@ async function readApiError(
 
   const statusCode = code ? `${code}` : `HTTP ${response.status}`;
   return new Error(
-    errorData?.error || `${fallbackMessage} (${statusCode})`
+    errMsg || `${fallbackMessage} (${statusCode})`
   );
 }
 
 export async function extractKeywordsAndSummary(
   file: File,
   fileContent: string | ArrayBuffer
-): Promise<{ keywords: string[]; summary: string; structure: string }> {
+): Promise<{ keywords: string[]; summary: string; structure: string; modelId?: string; fallbackUsed?: boolean }> {
   try {
     // ファイルタイプに応じてリクエストボディを作成
     let requestBody: ExtractKeywordsRequestBody = {
@@ -221,25 +262,29 @@ export async function extractKeywordsAndSummary(
       );
     }
 
-    const data = await response.json();
+    const json = await response.json();
+    // 新形式 { data, meta }
+    if (json && typeof json.data === "object" && json.data !== null) {
+      return {
+        keywords: json.data.keywords || [],
+        summary: json.data.summary || "",
+        structure: json.data.structure || "",
+        modelId: json.meta?.modelId,
+        fallbackUsed: json.meta?.fallbackUsed,
+      };
+    }
+    // 旧形式 top-level (互換)
     return {
-      keywords: data.keywords || [],
-      summary: data.summary || "",
-      structure: data.structure || "",
+      keywords: json.keywords || [],
+      summary: json.summary || "",
+      structure: json.structure || "",
+      modelId: json.modelId,
+      fallbackUsed: json.fallbackUsed,
     };
   } catch (error) {
     console.error("キーワードと概要の抽出中にエラーが発生しました:", error);
-
-    if (shouldRethrowUserFacingError(error)) {
-      throw error;
-    }
-
-    // エラーが発生した場合でも最低限の情報を返す
-    return {
-      keywords: ["エラー", "抽出失敗"],
-      summary: "コンテンツの解析中にエラーが発生しました。",
-      structure: "",
-    };
+    // AI解析失敗時はthrowする（エラー用キーワードを返さない）
+    throw error;
   }
 }
 
@@ -364,8 +409,28 @@ export async function generateQuizzes(
       throw await readApiError(response, "クイズ生成に失敗しました");
     }
 
-    const data = await response.json();
-    const rawQuizzes = Array.isArray(data.quizzes) ? data.quizzes : [];
+    const json = await response.json();
+    // 新形式 { data, meta }
+    if (json && typeof json.data === "object" && json.data !== null) {
+      const rawQuizzes = Array.isArray(json.data.quizzes) ? json.data.quizzes : [];
+      const { quizzes, rejectedCount } = normalizeGeneratedQuizzes(rawQuizzes, {
+        category: options?.category || "一般",
+        difficulty: options?.difficulty || "medium",
+      });
+      if (quizzes.length === 0) {
+        throw new Error(
+          "保存可能なクイズが生成されませんでした。条件を変えて再生成してください。"
+        );
+      }
+      return {
+        quizzes,
+        rejectedCount: (json.meta?.rejectedCount ?? 0) + rejectedCount,
+        modelId: json.meta?.modelId,
+        fallbackUsed: json.meta?.fallbackUsed,
+      };
+    }
+    // 旧形式 top-level (互換)
+    const rawQuizzes = Array.isArray(json.quizzes) ? json.quizzes : [];
     const { quizzes, rejectedCount } = normalizeGeneratedQuizzes(rawQuizzes, {
       category: options?.category || "一般",
       difficulty: options?.difficulty || "medium",
@@ -375,7 +440,12 @@ export async function generateQuizzes(
         "保存可能なクイズが生成されませんでした。条件を変えて再生成してください。"
       );
     }
-    return { quizzes, rejectedCount };
+    return {
+      quizzes,
+      rejectedCount,
+      modelId: json.modelId,
+      fallbackUsed: json.fallbackUsed,
+    };
   } catch (error) {
     console.error("クイズ生成中にエラーが発生しました:", error);
     throw error;

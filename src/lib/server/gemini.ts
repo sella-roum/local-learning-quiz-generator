@@ -288,21 +288,33 @@ export async function generateGeminiJson<T>(
 }
 
 export function toGeminiErrorResponse(error: unknown): {
-  body: Record<string, unknown>;
+  body: { error: { message: string; code: string; status: number; retryable?: boolean } };
   status: number;
 } {
   if (error instanceof GeminiApiError) {
+    const retryable = error.status === 429 || error.status === 502 || error.status >= 500;
     return {
       body: {
-        error: error.message,
-        code: error.code,
+        error: {
+          message: error.message,
+          code: error.code ?? "AI_PROVIDER_ERROR",
+          status: error.status,
+          retryable,
+        },
       },
       status: error.status,
     };
   }
 
   return {
-    body: { error: "AIモデルとの通信に失敗しました。", code: "AI_PROVIDER_ERROR" },
+    body: {
+      error: {
+        message: "AIモデルとの通信に失敗しました。",
+        code: "AI_PROVIDER_ERROR",
+        status: 502,
+        retryable: true,
+      },
+    },
     status: 502,
   };
 }
