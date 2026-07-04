@@ -378,7 +378,7 @@ describe("generateGeminiJson", () => {
   });
 
   describe("API key validation", () => {
-    it("throws GeminiApiError with status 500 when API key is missing", async () => {
+    it("throws GeminiApiError with status 503 when API key is missing", async () => {
       setEnv("GEMINI_API_KEY", "");
 
       await expect(
@@ -388,7 +388,7 @@ describe("generateGeminiJson", () => {
       await expect(
         generateGeminiJson(defaultRequest)
       ).rejects.toMatchObject({
-        status: 500,
+        status: 503,
         code: "GEMINI_API_KEY_MISSING",
       });
     });
@@ -399,7 +399,7 @@ describe("generateGeminiJson", () => {
       await expect(
         generateGeminiJson(defaultRequest)
       ).rejects.toMatchObject({
-        status: 500,
+        status: 503,
         code: "GEMINI_API_KEY_MISSING",
       });
     });

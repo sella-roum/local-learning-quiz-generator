@@ -5,6 +5,7 @@ import {
   validateImportedJson,
   convertImportedQuizToDbFormat,
   createQuizDuplicateKey,
+  type ExportedQuiz,
   type QuizExportFile,
 } from "@/lib/quiz-export-import";
 import type { Quiz } from "@/lib/db";
@@ -244,6 +245,90 @@ describe("v3 quiz export metadata", () => {
     expect(parsed.quizzes[0].sourceFileName).toBe("test.txt");
     expect(parsed.quizzes[0].generationModel).toBe("gemini-3.5-flash");
     expect(parsed.quizzes[0].generatedAt).toBe("2026-07-04T12:00:00.000Z");
+  });
+});
+
+describe("v3 import metadata sanitization", () => {
+  it("rejects generationOptions if it is an array", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationOptions: [] as unknown as ExportedQuiz["generationOptions"],
+    });
+    expect(dbQuiz.generationOptions).toBeUndefined();
+  });
+
+  it("rejects generationOptions.difficulty with invalid value", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationOptions: { difficulty: "impossible" as "easy" },
+    });
+    expect(dbQuiz.generationOptions?.difficulty).toBeUndefined();
+  });
+
+  it("rejects generationOptions.requestedCount if it is a string", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationOptions: { requestedCount: "5" as unknown as number },
+    });
+    expect(dbQuiz.generationOptions?.requestedCount).toBeUndefined();
+  });
+
+  it("rejects fallbackUsed if it is not boolean", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      fallbackUsed: "true" as unknown as boolean,
+    });
+    expect(dbQuiz.fallbackUsed).toBeUndefined();
+  });
+
+  it("rejects empty generationModel", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationModel: "  ",
+    });
+    expect(dbQuiz.generationModel).toBeUndefined();
+  });
+
+  it("always sets generationSource to import regardless of source value", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationSource: "single-file",
+    });
+    expect(dbQuiz.generationSource).toBe("import");
+  });
+
+  it("does not crash import with invalid metadata", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationModel: 42 as unknown as string,
+      generationOptions: "bad" as unknown as ExportedQuiz["generationOptions"],
+      fallbackUsed: "yes" as unknown as boolean,
+    });
+    expect(dbQuiz).toBeDefined();
+    expect(dbQuiz.generationModel).toBeUndefined();
+    expect(dbQuiz.generationOptions).toBeUndefined();
+    expect(dbQuiz.fallbackUsed).toBeUndefined();
   });
 });
 

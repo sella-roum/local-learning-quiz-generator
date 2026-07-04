@@ -1,10 +1,26 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   isAnalysisInterrupted,
   getAnalysisDisplayStatus,
   shouldWarnBeforeGeneration,
+  analyzeFileItem,
 } from "@/lib/file-analysis";
-import type { FileItem } from "@/lib/db";
+import { db, type FileItem } from "@/lib/db";
+
+vi.mock("@/lib/api-utils", () => ({
+  extractKeywordsAndSummary: vi.fn(),
+}));
+
+vi.mock("@/lib/db", () => ({
+  db: {
+    files: {
+      update: vi.fn(),
+      get: vi.fn(),
+    },
+  },
+}));
+
+import { extractKeywordsAndSummary } from "@/lib/api-utils";
 
 function makeFile(overrides: Partial<FileItem> = {}): FileItem {
   return {
@@ -133,6 +149,93 @@ describe("shouldWarnBeforeGeneration", () => {
       analysisStartedAt: new Date(),
     });
     expect(shouldWarnBeforeGeneration(file)).toBe(false);
+  });
+});
+
+describe("analyzeFileItem failure behavior", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  function getLastUpdateCall(id: number) {
+    const calls = vi.mocked(db.files.update).mock.calls.filter(
+      ([callId]) => callId === id
+    );
+    return calls.pop();
+  }
+
+  it("saves analysisStatus=failed and analysisError on failure", async () => {
+    const mockError = new Error("Gemini API error");
+    vi.mocked(extractKeywordsAndSummary).mockRejectedValue(mockError);
+    vi.mocked(db.files.get).mockResolvedValue({
+      id: 1,
+      analysisStatus: "failed",
+      analysisError: "Gemini API error",
+    } as unknown as FileItem);
+
+    const file: FileItem = {
+      id: 1,
+      name: "test.txt",
+      type: "text/plain",
+      size: 100,
+      blob: new Blob(["test"]),
+      keywords: [],
+      uploadedAt: new Date(),
+    };
+
+    await analyzeFileItem(file, "test content");
+    const updateCall = getLastUpdateCall(1);
+    expect(updateCall).toBeDefined();
+    const payload = updateCall![1] as Record<string, unknown>;
+    expect(payload.analysisStatus).toBe("failed");
+    expect(payload.analysisError).toBe("Gemini API error");
+  });
+
+  it("does not save keywords or analyzedAt on failure", async () => {
+    vi.mocked(extractKeywordsAndSummary).mockRejectedValue(new Error("fail"));
+    vi.mocked(db.files.get).mockResolvedValue({
+      id: 1,
+    } as unknown as FileItem);
+
+    const file: FileItem = {
+      id: 1,
+      name: "test.txt",
+      type: "text/plain",
+      size: 100,
+      blob: new Blob(["test"]),
+      keywords: [],
+      uploadedAt: new Date(),
+    };
+
+    await analyzeFileItem(file, "test content");
+    const updateCall = getLastUpdateCall(1);
+    expect(updateCall).toBeDefined();
+    const payload = updateCall![1] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty("keywords");
+    expect(payload).not.toHaveProperty("analyzedAt");
+  });
+
+  it("does not save interrupted as a stored value", async () => {
+    vi.mocked(extractKeywordsAndSummary).mockRejectedValue(new Error("fail"));
+    vi.mocked(db.files.get).mockResolvedValue({
+      id: 1,
+    } as unknown as FileItem);
+
+    const file: FileItem = {
+      id: 1,
+      name: "test.txt",
+      type: "text/plain",
+      size: 100,
+      blob: new Blob(["test"]),
+      keywords: [],
+      uploadedAt: new Date(),
+    };
+
+    await analyzeFileItem(file, "test content");
+    const updateCall = getLastUpdateCall(1);
+    expect(updateCall).toBeDefined();
+    const payload = updateCall![1] as Record<string, unknown>;
+    expect(payload.analysisStatus).not.toBe("interrupted");
   });
 });
 

@@ -7,7 +7,8 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { db, type FileItem } from "@/lib/db";
-import { extractKeywordsAndSummary, fetchUrlContent } from "@/lib/api-utils";
+import { fetchUrlContent } from "@/lib/api-utils";
+import { analyzeFileItem } from "@/lib/file-analysis";
 import { PROMPT_VERSIONS } from "@/lib/prompt-versions";
 import { Loader2, Globe, LinkIcon } from "lucide-react";
 import { motion } from "framer-motion";
@@ -80,7 +81,7 @@ export function UrlContentFetcher({
       const fileItem: FileItem = {
         name: fileName,
         type: "text/plain",
-        size: content.length,
+        size: file.size,
         blob: file,
         extractedText: content,
         keywords: [],
@@ -97,40 +98,19 @@ export function UrlContentFetcher({
 
       setProgress(60);
 
-      // AI解析を実行
-      try {
-        const result = await extractKeywordsAndSummary(file, content);
+      // AI解析を実行 (analyzeFileItem でDB更新まで一元化)
+      const analyzedFile = await analyzeFileItem(
+        { ...fileItem, id: fileId },
+        content,
+        setProgress
+      );
 
-        await db.files.update(fileId, {
-          keywords: result.keywords,
-          summary: result.summary,
-          structure: result.structure,
-          analysisStatus: "success",
-          analysisError: undefined,
-          analysisModel: result.modelId,
-          analysisPromptVersion: PROMPT_VERSIONS.keywordSummary,
-          analyzedAt: new Date(),
-        });
-
-        fileItem.keywords = result.keywords;
-        fileItem.summary = result.summary;
-        fileItem.structure = result.structure;
-        fileItem.analysisStatus = "success";
-        fileItem.analysisModel = result.modelId;
-        fileItem.analyzedAt = new Date();
-      } catch (error) {
-        const errorMessage = error instanceof Error ? error.message : "AI解析に失敗しました";
-        await db.files.update(fileId, {
-          analysisStatus: "failed",
-          analysisError: errorMessage,
-        });
-        fileItem.analysisStatus = "failed";
-        fileItem.analysisError = errorMessage;
-        // ファイル保存は成功として扱う
-        onFetchComplete(fileItem);
+      // 解析失敗時は「ファイル保存は成功」として通知
+      if (analyzedFile.analysisStatus === "failed") {
+        onFetchComplete(analyzedFile);
         onError(
-          `ファイルは保存しましたが、AI解析に失敗しました。後で再解析できます。: ${errorMessage}`,
-          error
+          `ファイルは保存しましたが、AI解析に失敗しました。後で再解析できます。: ${analyzedFile.analysisError}`,
+          undefined
         );
         setIsFetching(false);
         setProgress(0);
@@ -144,7 +124,7 @@ export function UrlContentFetcher({
       setUrl("");
 
       // 完了時にファイル情報を渡す
-      onFetchComplete(fileItem);
+      onFetchComplete(analyzedFile);
     } catch (error) {
       console.error("Webページの取得中にエラーが発生しました:", error);
       onError(

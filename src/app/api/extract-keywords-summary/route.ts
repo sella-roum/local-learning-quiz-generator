@@ -95,7 +95,7 @@ export async function POST(request: NextRequest) {
       parts.push({ inlineData: { mimeType: fileType, data: fileContent } });
     } else {
       return jsonWithCors(
-        { error: "サポートされていないファイルタイプです。" },
+        { error: { message: "サポートされていないファイルタイプです。", code: "VALIDATION_ERROR", status: 400 } },
         { status: 400 },
         [...corsMethods]
       );
@@ -161,10 +161,7 @@ export async function POST(request: NextRequest) {
     return jsonWithCors(
       {
         error: {
-          message:
-            error instanceof Error
-              ? error.message
-              : "サーバー内部で予期せぬエラーが発生しました",
+          message: "サーバー内部で予期せぬエラーが発生しました",
           code: "INTERNAL_ERROR",
           status: 500,
         },

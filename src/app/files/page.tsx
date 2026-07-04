@@ -112,11 +112,14 @@ export default function FilesPage() {
       }
       let fileContent: string | ArrayBuffer;
       if (file.type.startsWith("text/")) {
-        fileContent = file.extractedText || "";
+        fileContent = file.extractedText ?? await file.blob.text();
       } else {
         fileContent = await file.blob.arrayBuffer();
       }
-      await analyzeFileItem(file, fileContent);
+      const updatedFile = await analyzeFileItem(file, fileContent);
+      setRecentlyUploadedFile((current) =>
+        current?.id === updatedFile.id ? updatedFile : current
+      );
     } catch (error) {
       console.error("再解析中にエラーが発生しました:", error);
       setError("再解析中にエラーが発生しました");

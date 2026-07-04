@@ -139,6 +139,14 @@ export function normalizeGeneratedQuiz(
       ? raw.id.trim()
       : createQuizId();
 
+  const generationModel =
+    typeof raw.generationModel === "string" && raw.generationModel.trim() !== ""
+      ? raw.generationModel.trim()
+      : undefined;
+
+  const fallbackUsed =
+    typeof raw.fallbackUsed === "boolean" ? raw.fallbackUsed : undefined;
+
   return {
     quiz: {
       id,
@@ -151,6 +159,8 @@ export function normalizeGeneratedQuiz(
       category: categoryVal,
       difficulty: difficultyVal,
       keyword,
+      generationModel,
+      fallbackUsed,
     },
   };
 }

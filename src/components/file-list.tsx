@@ -237,9 +237,10 @@ export function FileList({
                       詳細
                     </Button>
                   </Link>
-                  {(file.analysisStatus === "failed" ||
-                    (file.analysisStatus === "pending" &&
-                      getAnalysisDisplayStatus(file).variant === "interrupted")) && (
+                  {onReanalyze &&
+                    (file.analysisStatus === "failed" ||
+                      (file.analysisStatus === "pending" &&
+                        getAnalysisDisplayStatus(file).variant === "interrupted")) && (
                     <Button
                       variant="outline"
                       size="sm"

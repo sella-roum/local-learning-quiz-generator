@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { type FileItem, type Quiz } from "@/lib/db";
+import { convertImportedQuizToDbFormat } from "@/lib/quiz-export-import";
 
 // Schema-level tests — validate interfaces without needing IndexedDB
 describe("FileItem v3 fields", () => {
@@ -145,12 +146,13 @@ describe("Date serialization for import/export", () => {
   });
 
   it("handles invalid ISO string gracefully", () => {
-    const badString = "not-a-date";
-    const result = new Date(badString);
-    const isValid = !Number.isNaN(result.getTime());
-    // Invalid date should not crash; we handle this in convertImportedQuizToDbFormat
-    if (!isValid) {
-      // Expected for invalid input
-    }
+    const quiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generatedAt: "not-a-date",
+    });
+    expect(quiz.generatedAt).toBeUndefined();
   });
 });

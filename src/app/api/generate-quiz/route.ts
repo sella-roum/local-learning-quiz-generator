@@ -181,7 +181,8 @@ export async function POST(request: NextRequest) {
       requireJsonArray: true,
     });
 
-    const generatedQuizzesRaw = data;
+    const generatedQuizzesRaw = data as unknown[];
+    const rawCount = generatedQuizzesRaw.length;
 
     // --- 生成されたクイズの整形とID付与 ---
     const generatedQuizzes: GeneratedQuiz[] = generatedQuizzesRaw
@@ -217,6 +218,8 @@ export async function POST(request: NextRequest) {
       })
       .filter((q): q is GeneratedQuiz => q !== null);
 
+    const apiRejectedCount = rawCount - generatedQuizzes.length;
+
     if (generatedQuizzes.length === 0) {
       return jsonWithCors(
         { error: { message: "AIからの応答形式が不正です (有効データなし)。", code: "AI_PROVIDER_ERROR", status: 500 } },
@@ -231,7 +234,7 @@ export async function POST(request: NextRequest) {
         meta: {
           modelId,
           fallbackUsed,
-          rejectedCount: 0,
+          rejectedCount: apiRejectedCount,
           elapsedMs: Date.now() - startedAt,
         },
       },
@@ -251,10 +254,7 @@ export async function POST(request: NextRequest) {
     return jsonWithCors(
       {
         error: {
-          message:
-            error instanceof Error
-              ? error.message
-              : "クイズ生成中に予期せぬエラーが発生しました",
+          message: "クイズ生成中に予期せぬエラーが発生しました",
           code: "INTERNAL_ERROR",
           status: 500,
         },

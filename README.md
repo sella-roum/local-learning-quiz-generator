@@ -64,7 +64,8 @@ When files are uploaded or URL content is fetched, the file content is first sav
 
 - If AI analysis fails, the file itself is still saved. Users can reanalyze later.
 - Interrupted analysis is detected when `analysisStatus === "pending"` and `analysisStartedAt` is more than 10 minutes in the past.
-- Analysis/prompt version/payload are **not** saved in the database.
+- `analysisModel` and `analysisPromptVersion` are saved for traceability.
+- Full prompt text, Gemini request/response payloads, and AI response text are **not** saved.
 
 ### Quiz Generation Metadata
 

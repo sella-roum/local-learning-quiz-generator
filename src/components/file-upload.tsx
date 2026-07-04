@@ -5,7 +5,6 @@ import { useState, useRef, forwardRef } from "react";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { db, type FileItem } from "@/lib/db";
-import { extractKeywordsAndSummary } from "@/lib/api-utils";
 import { analyzeFileItem } from "@/lib/file-analysis";
 import { PROMPT_VERSIONS } from "@/lib/prompt-versions";
 import { assertFileSizeWithinLimit, assertTextWithinLimit, AI_INPUT_LIMITS } from "@/lib/limits";
@@ -103,41 +102,19 @@ export const FileUpload = forwardRef<HTMLDivElement, FileUploadProps>(
 
         setProgress(60);
 
-        // AI解析を実行
-        try {
-          const fileObj = file;
-          const result = await extractKeywordsAndSummary(fileObj, fileContent);
+        // AI解析を実行 (analyzeFileItem でDB更新まで一元化)
+        const analyzedFile = await analyzeFileItem(
+          { ...fileItem, id: fileId },
+          fileContent,
+          setProgress
+        );
 
-          await db.files.update(fileId, {
-            keywords: result.keywords,
-            summary: result.summary,
-            structure: result.structure,
-            analysisStatus: "success",
-            analysisError: undefined,
-            analysisModel: result.modelId,
-            analysisPromptVersion: PROMPT_VERSIONS.keywordSummary,
-            analyzedAt: new Date(),
-          });
-
-          fileItem.keywords = result.keywords;
-          fileItem.summary = result.summary;
-          fileItem.structure = result.structure;
-          fileItem.analysisStatus = "success";
-          fileItem.analysisModel = result.modelId;
-          fileItem.analyzedAt = new Date();
-        } catch (error) {
-          const errorMessage = error instanceof Error ? error.message : "AI解析に失敗しました";
-          await db.files.update(fileId, {
-            analysisStatus: "failed",
-            analysisError: errorMessage,
-          });
-          fileItem.analysisStatus = "failed";
-          fileItem.analysisError = errorMessage;
-          // ファイル保存は成功として扱う
-          onUploadComplete(fileItem);
+        // 解析失敗時は「ファイル保存は成功」として通知
+        if (analyzedFile.analysisStatus === "failed") {
+          onUploadComplete(analyzedFile);
           onError(
-            `ファイルは保存しましたが、AI解析に失敗しました。後で再解析できます。: ${errorMessage}`,
-            error
+            `ファイルは保存しましたが、AI解析に失敗しました。後で再解析できます。: ${analyzedFile.analysisError}`,
+            undefined
           );
           setIsUploading(false);
           setProgress(0);
@@ -155,7 +132,7 @@ export const FileUpload = forwardRef<HTMLDivElement, FileUploadProps>(
         }
 
         // アップロード完了時にファイル情報を渡す
-        onUploadComplete(fileItem);
+        onUploadComplete(analyzedFile);
       } catch (error) {
         console.error("ファイルアップロード中にエラーが発生しました:", error);
         onError(

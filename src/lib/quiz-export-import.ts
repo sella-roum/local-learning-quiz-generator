@@ -6,7 +6,6 @@ export interface ExportedQuiz {
   options: string[];
   correctOptionIndex: number;
   explanation?: string;
-  // v3: 生成メタデータ
   sourceFileName?: string;
   generationModel?: string;
   generationPromptVersion?: string;
@@ -32,6 +31,37 @@ export interface QuizImportResult {
 }
 
 export const EXPORT_VERSION = "1.0";
+
+const VALID_GENERATION_SOURCES = ["single-file", "multi-file", "import", "manual"] as const;
+const VALID_DIFFICULTIES = ["easy", "medium", "hard"] as const;
+
+function sanitizeOptionalString(value: unknown): string | undefined {
+  if (typeof value === "string" && value.trim() !== "") {
+    return value.trim();
+  }
+  return undefined;
+}
+
+function sanitizeGenerationOptions(value: unknown): ExportedQuiz["generationOptions"] {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  const result: ExportedQuiz["generationOptions"] = {};
+  let hasValid = false;
+
+  if (typeof raw.difficulty === "string" && (VALID_DIFFICULTIES as readonly string[]).includes(raw.difficulty)) {
+    result.difficulty = raw.difficulty as "easy" | "medium" | "hard";
+    hasValid = true;
+  }
+
+  if (typeof raw.requestedCount === "number" && Number.isFinite(raw.requestedCount) && raw.requestedCount > 0 && Number.isInteger(raw.requestedCount)) {
+    result.requestedCount = raw.requestedCount;
+    hasValid = true;
+  }
+
+  return hasValid ? result : undefined;
+}
 
 export function convertQuizToExportFormat(quiz: Quiz): ExportedQuiz {
   return {
@@ -193,14 +223,12 @@ export function convertImportedQuizToDbFormat(
     explanation: importedQuiz.explanation,
     createdAt: new Date(),
     updatedAt: new Date(),
-    sourceFileName: importedQuiz.sourceFileName,
-    generationModel: importedQuiz.generationModel,
-    generationPromptVersion: importedQuiz.generationPromptVersion,
-    generationOptions: importedQuiz.generationOptions
-      ? { ...importedQuiz.generationOptions }
-      : undefined,
+    sourceFileName: sanitizeOptionalString(importedQuiz.sourceFileName),
+    generationModel: sanitizeOptionalString(importedQuiz.generationModel),
+    generationPromptVersion: sanitizeOptionalString(importedQuiz.generationPromptVersion),
+    generationOptions: sanitizeGenerationOptions(importedQuiz.generationOptions),
     generatedAt,
     generationSource: "import",
-    fallbackUsed: importedQuiz.fallbackUsed,
+    fallbackUsed: typeof importedQuiz.fallbackUsed === "boolean" ? importedQuiz.fallbackUsed : undefined,
   };
 }

@@ -111,6 +111,7 @@ The application supports optional shared-secret protection for AI API routes:
 
 Generated quizzes include optional metadata for quality tracking:
 
+- `sourceFileName` — Source file name used for quiz generation
 - `generationModel` — Gemini model used for generation
 - `fallbackUsed` — Whether a fallback model was used
 - `generationPromptVersion` — Prompt version identifier (not the full prompt text)
