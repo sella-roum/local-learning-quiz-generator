@@ -81,6 +81,31 @@ async function readApiError(
 
   const code = errorData?.code;
 
+  // URL系error codeは汎用413/502判定より前に処理する
+  if (code === "URL_VALIDATION_ERROR") {
+    const err = new Error(
+      errorData?.error || "無効なURLです。正しいURLを入力してください。"
+    );
+    (err as unknown as Record<string, unknown>).code = "URL_VALIDATION_ERROR";
+    return err;
+  }
+
+  if (
+    code === "URL_FETCH_FAILED" ||
+    code === "URL_FETCH_TIMEOUT" ||
+    code === "URL_FETCH_EMPTY"
+  ) {
+    const err = new Error(errorData?.error || "URL本文の取得に失敗しました。");
+    (err as unknown as Record<string, unknown>).code = code;
+    return err;
+  }
+
+  if (code === "URL_CONTENT_TOO_LARGE") {
+    const err = new Error(errorData?.error || "URL本文が長すぎます。");
+    (err as unknown as Record<string, unknown>).code = "URL_CONTENT_TOO_LARGE";
+    return err;
+  }
+
   if (response.status === 401 && code === "UNAUTHORIZED") {
     const err = new Error(
       "認証トークンが無効です。正しいAPP_ACCESS_TOKENを入力してください。"
@@ -123,30 +148,6 @@ async function readApiError(
     return new Error(
       "Gemini APIキーが設定されていません。.env.local に GEMINI_API_KEY を設定してください。"
     );
-  }
-
-  if (code === "URL_VALIDATION_ERROR") {
-    const err = new Error(
-      errorData?.error || "無効なURLです。正しいURLを入力してください。"
-    );
-    (err as unknown as Record<string, unknown>).code = "URL_VALIDATION_ERROR";
-    return err;
-  }
-
-  if (code === "URL_FETCH_FAILED" || code === "URL_FETCH_TIMEOUT" || code === "URL_FETCH_EMPTY") {
-    const err = new Error(
-      errorData?.error || "URL本文の取得に失敗しました。"
-    );
-    (err as unknown as Record<string, unknown>).code = code;
-    return err;
-  }
-
-  if (code === "URL_CONTENT_TOO_LARGE") {
-    const err = new Error(
-      errorData?.error || "URL本文が長すぎます。"
-    );
-    (err as unknown as Record<string, unknown>).code = "URL_CONTENT_TOO_LARGE";
-    return err;
   }
 
   const statusCode = code ? `${code}` : `HTTP ${response.status}`;

@@ -7,7 +7,7 @@ import {
   buildJinaReaderUrl,
   UrlValidationError,
 } from "@/lib/server/url-fetch";
-import { AI_INPUT_LIMITS, assertTextWithinLimit } from "@/lib/limits";
+import { AI_INPUT_LIMITS } from "@/lib/limits";
 
 export const runtime = "nodejs";
 
@@ -29,6 +29,51 @@ function toUrlFetchErrorResponse(error: UrlFetchError) {
     { error: error.message, code: error.code },
     { status: error.status }
   );
+}
+
+async function readResponseWithinLimit(
+  response: Response
+): Promise<string> {
+  const maxChars = AI_INPUT_LIMITS.maxUrlTextChars;
+
+  if (!response.body) {
+    const text = await response.text();
+    if (text.length > maxChars) {
+      throw new UrlFetchError(
+        `URL本文が長すぎます。${maxChars.toLocaleString()}文字以内のURLを指定してください。`,
+        413,
+        "URL_CONTENT_TOO_LARGE"
+      );
+    }
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let content = "";
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      content += decoder.decode(value, { stream: true });
+
+      if (content.length > maxChars) {
+        await reader.cancel();
+        throw new UrlFetchError(
+          `URL本文が長すぎます。${maxChars.toLocaleString()}文字以内のURLを指定してください。`,
+          413,
+          "URL_CONTENT_TOO_LARGE"
+        );
+      }
+    }
+
+    content += decoder.decode();
+    return content;
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 const ALLOWED_METHODS = ["POST"];
@@ -79,20 +124,21 @@ export async function POST(request: Request) {
 
     const jinaUrl = buildJinaReaderUrl(validatedTargetUrl);
 
+    const targetHostname = new URL(validatedTargetUrl).hostname;
+
     debugLog("fetching URL via Jina Reader", {
-      targetUrl: validatedTargetUrl,
+      targetHostname,
     });
 
-    let content: string;
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
+    let content: string;
+
+    try {
       const response = await fetch(jinaUrl, {
         signal: controller.signal,
       });
-
-      clearTimeout(timeoutId);
 
       if (!response.ok) {
         serverErrorLog("Jina Reader returned non-2xx status", {
@@ -105,7 +151,7 @@ export async function POST(request: Request) {
         );
       }
 
-      content = await response.text();
+      content = await readResponseWithinLimit(response);
     } catch (error) {
       if (error instanceof UrlFetchError) {
         throw error;
@@ -128,6 +174,8 @@ export async function POST(request: Request) {
         502,
         "URL_FETCH_FAILED"
       );
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     if (!content || content.trim() === "") {
@@ -135,20 +183,6 @@ export async function POST(request: Request) {
         "URL本文が空でした。別のURLを指定してください。",
         502,
         "URL_FETCH_EMPTY"
-      );
-    }
-
-    try {
-      assertTextWithinLimit(
-        content,
-        AI_INPUT_LIMITS.maxUrlTextChars,
-        "URL取得本文"
-      );
-    } catch {
-      throw new UrlFetchError(
-        `URL本文が長すぎます。${AI_INPUT_LIMITS.maxUrlTextChars.toLocaleString()}文字以内のURLを指定してください。`,
-        413,
-        "URL_CONTENT_TOO_LARGE"
       );
     }
 
