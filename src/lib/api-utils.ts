@@ -3,6 +3,7 @@ import {
   type GenerateQuizNormalized,
 } from "@/lib/quiz-normalizer";
 import { validatePayloadSize } from "@/lib/limits";
+import { APP_ACCESS_TOKEN_STORAGE_KEY } from "@/lib/app-access-token-storage";
 
 export type GenerateQuiz = GenerateQuizNormalized;
 
@@ -42,6 +43,30 @@ interface ApiErrorResponse {
   code?: string;
 }
 
+function getStoredToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem(APP_ACCESS_TOKEN_STORAGE_KEY);
+}
+
+function buildHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  const token = getStoredToken();
+  if (token) {
+    headers["X-App-Access-Token"] = token;
+  }
+  return headers;
+}
+
+/** Returns the error code (e.g. "UNAUTHORIZED", "CONFIGURATION_REQUIRED") from an error, or undefined. */
+export function getErrorCode(error: unknown): string | undefined {
+  if (error instanceof Error) {
+    return (error as unknown as Record<string, unknown>).code as string | undefined;
+  }
+  return undefined;
+}
+
 async function readApiError(
   response: Response,
   fallbackMessage: string
@@ -54,20 +79,55 @@ async function readApiError(
     errorData = null;
   }
 
-  if (response.status === 413) {
+  const code = errorData?.code;
+
+  if (response.status === 401 && code === "UNAUTHORIZED") {
+    const err = new Error(
+      "認証トークンが無効です。正しいAPP_ACCESS_TOKENを入力してください。"
+    );
+    (err as unknown as Record<string, unknown>).code = "UNAUTHORIZED";
+    return err;
+  }
+
+  if (response.status === 503 && code === "CONFIGURATION_REQUIRED") {
+    const err = new Error(
+      "サーバー側のAPP_ACCESS_TOKENが未設定です。管理者またはデプロイ設定を確認してください。"
+    );
+    (err as unknown as Record<string, unknown>).code = "CONFIGURATION_REQUIRED";
+    return err;
+  }
+
+  if (response.status === 413 || code === "AI_PAYLOAD_TOO_LARGE") {
     return new Error(
       "内容が大きすぎます。ファイルサイズまたは本文量を減らしてください。"
     );
   }
 
-  if (errorData?.code === "GEMINI_API_KEY_MISSING") {
+  if (response.status === 429 || code === "AI_RATE_LIMITED") {
+    const err = new Error(
+      "Gemini APIのレート制限またはquotaに達しました。時間をおいて再試行してください。"
+    );
+    (err as unknown as Record<string, unknown>).code = "AI_RATE_LIMITED";
+    return err;
+  }
+
+  if (response.status === 502 || code === "AI_PROVIDER_ERROR") {
+    const err = new Error(
+      errorData?.error || "Gemini API側でエラーが発生しました。時間をおいて再試行してください。"
+    );
+    (err as unknown as Record<string, unknown>).code = "AI_PROVIDER_ERROR";
+    return err;
+  }
+
+  if (code === "GEMINI_API_KEY_MISSING") {
     return new Error(
       "Gemini APIキーが設定されていません。.env.local に GEMINI_API_KEY を設定してください。"
     );
   }
 
+  const statusCode = code ? `${code}` : `HTTP ${response.status}`;
   return new Error(
-    errorData?.error || `${fallbackMessage} (HTTP ${response.status})`
+    errorData?.error || `${fallbackMessage} (${statusCode})`
   );
 }
 
@@ -125,9 +185,7 @@ export async function extractKeywordsAndSummary(
     // APIを呼び出す
     const response = await fetch("/api/extract-keywords-summary", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: buildHeaders(),
       body: JSON.stringify(requestBody),
     });
 
@@ -163,6 +221,22 @@ export async function extractKeywordsAndSummary(
 function shouldRethrowUserFacingError(error: unknown): boolean {
   if (!(error instanceof Error)) {
     return false;
+  }
+
+  const code = (error as unknown as Record<string, unknown>).code;
+
+  // Always rethrow auth/token errors so UI can show modals
+  if (code === "UNAUTHORIZED" || code === "CONFIGURATION_REQUIRED") {
+    return true;
+  }
+
+  // Always rethrow AI error codes for user-friendly messages
+  if (
+    code === "AI_RATE_LIMITED" ||
+    code === "AI_PAYLOAD_TOO_LARGE" ||
+    code === "AI_PROVIDER_ERROR"
+  ) {
+    return true;
   }
 
   return (
@@ -246,9 +320,7 @@ export async function generateQuizzes(
     // APIを呼び出す
     const response = await fetch("/api/generate-quiz", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
+      headers: buildHeaders(),
       body: JSON.stringify(requestBody),
     });
 

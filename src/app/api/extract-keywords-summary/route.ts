@@ -13,6 +13,7 @@ import {
   toGeminiErrorResponse,
 } from "@/lib/server/gemini";
 import { createOptionsResponse, jsonWithCors } from "@/lib/server/cors";
+import { verifyAppAccessToken } from "@/lib/server/app-access-token";
 
 const corsMethods = ["POST"] as const;
 
@@ -23,6 +24,8 @@ export async function OPTIONS() {
 // POSTリクエストハンドラ
 export async function POST(request: NextRequest) {
   try {
+    verifyAppAccessToken(request);
+
     const { fileContent, fileType } = await request.json();
 
     // --- 入力チェック ---
@@ -99,7 +102,7 @@ export async function POST(request: NextRequest) {
     requestContents.push({ role: "user", parts });
 
     // --- API呼び出し (共通化) ---
-    const { data } = await generateGeminiJson<{
+    const { data, modelId, fallbackUsed } = await generateGeminiJson<{
       keywords?: unknown;
       summary?: unknown;
       structure?: unknown;
@@ -133,6 +136,8 @@ export async function POST(request: NextRequest) {
         keywords: result.keywords,
         summary: result.summary,
         structure: result.structure,
+        modelId,
+        fallbackUsed,
       },
       { status: 200 },
       [...corsMethods]

@@ -50,7 +50,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { db, type FileItem, type Quiz } from "@/lib/db";
-import { generateQuizzes, type GenerateQuiz } from "@/lib/api-utils";
+import { generateQuizzes, type GenerateQuiz, getErrorCode } from "@/lib/api-utils";
+import { TokenInputModal } from "@/components/token-input-modal";
 import {
   normalizeGeneratedQuizzes,
   normalizeGeneratedQuiz,
@@ -67,6 +68,7 @@ export default function CreateQuizPage() {
   const [file, setFile] = useState<FileItem | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showTokenModal, setShowTokenModal] = useState(false);
   const [generatedQuizzes, setGeneratedQuizzes] = useState<GenerateQuiz[]>([]);
   const [currentQuizIndex, setCurrentQuizIndex] = useState(0);
   const [editedQuiz, setEditedQuiz] = useState<{
@@ -232,6 +234,11 @@ export default function CreateQuizPage() {
       }
     } catch (error) {
       console.error("クイズ生成中にエラーが発生しました:", error);
+      if (getErrorCode(error) === "UNAUTHORIZED") {
+        setShowTokenModal(true);
+        setIsLoading(false);
+        return;
+      }
       setError(
         error instanceof Error
           ? error.message
@@ -989,6 +996,11 @@ export default function CreateQuizPage() {
           </p>
         )}
       </div>
+
+      <TokenInputModal
+        open={showTokenModal}
+        onClose={() => setShowTokenModal(false)}
+      />
     </MainLayout>
   );
 }
