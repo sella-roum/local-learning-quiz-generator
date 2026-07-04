@@ -7,12 +7,11 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { db, type FileItem } from "@/lib/db";
-import { extractKeywordsAndSummary } from "@/lib/api-utils";
+import { extractKeywordsAndSummary, fetchUrlContent } from "@/lib/api-utils";
 import { Loader2, Globe, LinkIcon } from "lucide-react";
 import { motion } from "framer-motion";
 import { Card, CardContent } from "@/components/ui/card";
 import { PrivacyNotice } from "@/components/privacy-notice";
-import { assertTextWithinLimit, AI_INPUT_LIMITS } from "@/lib/limits";
 
 interface UrlContentFetcherProps {
   onFetchComplete: (fileItem?: FileItem) => void;
@@ -57,26 +56,15 @@ export function UrlContentFetcher({
     setProgress(10);
 
     try {
-      // Jina Readerを使ってWebページのコンテンツを取得
-      const jinaUrl = `https://r.jina.ai/${encodeURIComponent(url)}`;
-
       setProgress(30);
-      const response = await fetch(jinaUrl);
 
-      if (!response.ok) {
-        throw new Error(
-          `Webページの取得に失敗しました: ${response.statusText}`
-        );
-      }
+      // /api/fetch-url 経由でURL本文を取得
+      const { content, normalizedUrl } = await fetchUrlContent(url);
 
       setProgress(50);
-      const content = await response.text();
 
-      // URL取得本文の文字数上限を検証
-      assertTextWithinLimit(content, AI_INPUT_LIMITS.maxUrlTextChars, "URL取得本文");
-
-      // ファイル名を生成（URLからドメイン名を抽出）
-      const urlObj = new URL(url);
+      // ファイル名を生成（APIから返った normalizedUrl を使用）
+      const urlObj = new URL(normalizedUrl);
       const fileName = `${urlObj.hostname}${
         urlObj.pathname === "/" ? "" : urlObj.pathname
       }.txt`;
