@@ -89,6 +89,14 @@ function createRequest(payload: unknown): Request {
   });
 }
 
+/** Helper to mock valid example URL */
+function mockValidExampleUrl() {
+  mockValidateTargetUrl.mockReturnValue("https://example.com/");
+  mockBuildJinaReaderUrl.mockReturnValue(
+    "https://r.jina.ai/https%3A%2F%2Fexample.com"
+  );
+}
+
 /** Helper to create a ReadableStream from a string for mocking Response.body */
 function stringToStream(text: string): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
@@ -179,10 +187,7 @@ describe("/api/fetch-url", () => {
 
   // === Jina Reader errors ===
   it("returns 502 URL_FETCH_FAILED when Jina Reader returns non-2xx", async () => {
-    mockValidateTargetUrl.mockReturnValue("https://example.com/");
-    mockBuildJinaReaderUrl.mockReturnValue(
-      "https://r.jina.ai/https%3A%2F%2Fexample.com"
-    );
+    mockValidExampleUrl();
     const mockFetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("", { status: 503 })
     );
@@ -199,10 +204,7 @@ describe("/api/fetch-url", () => {
   });
 
   it("returns 502 URL_FETCH_EMPTY when content is empty", async () => {
-    mockValidateTargetUrl.mockReturnValue("https://example.com/");
-    mockBuildJinaReaderUrl.mockReturnValue(
-      "https://r.jina.ai/https%3A%2F%2Fexample.com"
-    );
+    mockValidExampleUrl();
     const mockFetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("", { status: 200 })
     );
@@ -219,11 +221,7 @@ describe("/api/fetch-url", () => {
   });
 
   it("returns 413 URL_CONTENT_TOO_LARGE when content exceeds limit (response.text fallback)", async () => {
-    mockValidateTargetUrl.mockReturnValue("https://example.com/");
-    mockBuildJinaReaderUrl.mockReturnValue(
-      "https://r.jina.ai/https%3A%2F%2Fexample.com"
-    );
-    // Response without body (triggers response.text() fallback)
+    mockValidExampleUrl();
     const largeContent = "x".repeat(100_001);
     const mockFetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response(largeContent, { status: 200 })
@@ -241,11 +239,7 @@ describe("/api/fetch-url", () => {
   });
 
   it("returns 413 URL_CONTENT_TOO_LARGE when stream content exceeds limit (early abort)", async () => {
-    mockValidateTargetUrl.mockReturnValue("https://example.com/");
-    mockBuildJinaReaderUrl.mockReturnValue(
-      "https://r.jina.ai/https%3A%2F%2Fexample.com"
-    );
-    // Response with body stream (triggers stream-based reading)
+    mockValidExampleUrl();
     const largeContent = "x".repeat(100_001);
     const stream = stringToStream(largeContent);
     const mockFetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -264,10 +258,7 @@ describe("/api/fetch-url", () => {
   });
 
   it("returns 504 URL_FETCH_TIMEOUT on fetch timeout", async () => {
-    mockValidateTargetUrl.mockReturnValue("https://example.com/");
-    mockBuildJinaReaderUrl.mockReturnValue(
-      "https://r.jina.ai/https%3A%2F%2Fexample.com"
-    );
+    mockValidExampleUrl();
     const abortError = new DOMException(
       "The operation was aborted",
       "AbortError"
@@ -324,30 +315,28 @@ describe("/api/fetch-url", () => {
     expect(data.code).toBe("CONFIGURATION_REQUIRED");
   });
 
-  // === Timer cleanup: clearTimeout called on success, timeout, and error ===
+  // === Timer cleanup: clearTimeout called with setTimeout's return value ===
   it("clears timeout timer on successful fetch", async () => {
-    mockValidateTargetUrl.mockReturnValue("https://example.com/");
-    mockBuildJinaReaderUrl.mockReturnValue(
-      "https://r.jina.ai/https%3A%2F%2Fexample.com"
-    );
+    mockValidExampleUrl();
     const mockFetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
       new Response("OK", { status: 200 })
     );
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
     const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
 
     await POST(createRequest({ url: "https://example.com" }));
 
-    expect(clearTimeoutSpy).toHaveBeenCalled();
+    const timeoutId = setTimeoutSpy.mock.results[0]?.value;
+    expect(timeoutId).toBeDefined();
+    expect(clearTimeoutSpy).toHaveBeenCalledWith(timeoutId);
 
+    setTimeoutSpy.mockRestore();
     clearTimeoutSpy.mockRestore();
     mockFetch.mockRestore();
   });
 
   it("clears timeout timer on fetch timeout", async () => {
-    mockValidateTargetUrl.mockReturnValue("https://example.com/");
-    mockBuildJinaReaderUrl.mockReturnValue(
-      "https://r.jina.ai/https%3A%2F%2Fexample.com"
-    );
+    mockValidExampleUrl();
     const abortError = new DOMException(
       "The operation was aborted",
       "AbortError"
@@ -355,71 +344,36 @@ describe("/api/fetch-url", () => {
     const mockFetch = vi
       .spyOn(globalThis, "fetch")
       .mockRejectedValue(abortError);
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
     const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
 
     await POST(createRequest({ url: "https://example.com" }));
 
-    expect(clearTimeoutSpy).toHaveBeenCalled();
+    const timeoutId = setTimeoutSpy.mock.results[0]?.value;
+    expect(timeoutId).toBeDefined();
+    expect(clearTimeoutSpy).toHaveBeenCalledWith(timeoutId);
 
+    setTimeoutSpy.mockRestore();
     clearTimeoutSpy.mockRestore();
     mockFetch.mockRestore();
   });
 
   it("clears timeout timer on fetch network error", async () => {
-    mockValidateTargetUrl.mockReturnValue("https://example.com/");
-    mockBuildJinaReaderUrl.mockReturnValue(
-      "https://r.jina.ai/https%3A%2F%2Fexample.com"
-    );
+    mockValidExampleUrl();
     const mockFetch = vi
       .spyOn(globalThis, "fetch")
       .mockRejectedValue(new Error("Network error"));
+    const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout");
     const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout");
 
     await POST(createRequest({ url: "https://example.com" }));
 
-    expect(clearTimeoutSpy).toHaveBeenCalled();
+    const timeoutId = setTimeoutSpy.mock.results[0]?.value;
+    expect(timeoutId).toBeDefined();
+    expect(clearTimeoutSpy).toHaveBeenCalledWith(timeoutId);
 
+    setTimeoutSpy.mockRestore();
     clearTimeoutSpy.mockRestore();
-    mockFetch.mockRestore();
-  });
-
-  // === Error code preservation ===
-  it("preserves URL_CONTENT_TOO_LARGE error code", async () => {
-    mockValidateTargetUrl.mockReturnValue("https://example.com/");
-    mockBuildJinaReaderUrl.mockReturnValue(
-      "https://r.jina.ai/https%3A%2F%2Fexample.com"
-    );
-    const largeContent = "x".repeat(100_001);
-    const mockFetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response(largeContent, { status: 200 })
-    );
-
-    const response = await POST(
-      createRequest({ url: "https://example.com" })
-    );
-    const data = await response.json();
-
-    expect(data.code).toBe("URL_CONTENT_TOO_LARGE");
-
-    mockFetch.mockRestore();
-  });
-
-  it("preserves URL_FETCH_EMPTY error code", async () => {
-    mockValidateTargetUrl.mockReturnValue("https://example.com/");
-    mockBuildJinaReaderUrl.mockReturnValue(
-      "https://r.jina.ai/https%3A%2F%2Fexample.com"
-    );
-    const mockFetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      new Response("", { status: 200 })
-    );
-
-    const response = await POST(
-      createRequest({ url: "https://example.com" })
-    );
-    const data = await response.json();
-
-    expect(data.code).toBe("URL_FETCH_EMPTY");
-
     mockFetch.mockRestore();
   });
 });

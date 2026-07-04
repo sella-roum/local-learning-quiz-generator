@@ -70,6 +70,15 @@ async function readResponseWithinLimit(
     }
 
     content += decoder.decode();
+
+    if (content.length > maxChars) {
+      throw new UrlFetchError(
+        `URL本文が長すぎます。${maxChars.toLocaleString()}文字以内のURLを指定してください。`,
+        413,
+        "URL_CONTENT_TOO_LARGE"
+      );
+    }
+
     return content;
   } finally {
     reader.releaseLock();
