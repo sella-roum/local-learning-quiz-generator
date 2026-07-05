@@ -39,15 +39,9 @@ export function useQuizSaveQualityCheck() {
     [qualityWarningConfirmed]
   );
 
-  const markWarningConfirmed = useCallback(() => {
-    setQualityWarningConfirmed(true);
-  }, []);
-
   return {
     qualityWarning,
-    qualityWarningConfirmed,
     resetQualityWarning,
     confirmOrBlockByQuality,
-    markWarningConfirmed,
   };
 }

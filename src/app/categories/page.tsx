@@ -186,7 +186,7 @@ export default function CategoriesPage() {
               <div className="space-y-2">
                 <Label>変更元カテゴリ</Label>
                 <Select value={renameSource} onValueChange={setRenameSource}>
-                  <SelectTrigger>
+                  <SelectTrigger data-testid="rename-source-select">
                     <SelectValue placeholder="変更元を選択" />
                   </SelectTrigger>
                   <SelectContent>
@@ -201,6 +201,7 @@ export default function CategoriesPage() {
               <div className="space-y-2">
                 <Label>新しいカテゴリ名</Label>
                 <Input
+                  data-testid="rename-target-input"
                   value={renameTarget}
                   onChange={(e) => setRenameTarget(e.target.value)}
                   placeholder="新しいカテゴリ名を入力"
@@ -209,7 +210,7 @@ export default function CategoriesPage() {
             </div>
           </CardContent>
           <CardFooter>
-            <Button onClick={handleRename} disabled={!renameSource || !renameTarget}>
+            <Button onClick={handleRename} disabled={!renameSource || !renameTarget} data-testid="rename-button">
               カテゴリ名を変更
             </Button>
           </CardFooter>
@@ -225,7 +226,7 @@ export default function CategoriesPage() {
               <div className="space-y-2">
                 <Label>統合元カテゴリ</Label>
                 <Select value={mergeSource} onValueChange={setMergeSource}>
-                  <SelectTrigger>
+                  <SelectTrigger data-testid="merge-source-select">
                     <SelectValue placeholder="統合元を選択" />
                   </SelectTrigger>
                   <SelectContent>
@@ -240,7 +241,7 @@ export default function CategoriesPage() {
               <div className="space-y-2">
                 <Label>統合先カテゴリ</Label>
                 <Select value={mergeTarget} onValueChange={setMergeTarget}>
-                  <SelectTrigger>
+                  <SelectTrigger data-testid="merge-target-select">
                     <SelectValue placeholder="統合先を選択" />
                   </SelectTrigger>
                   <SelectContent>
@@ -260,6 +261,7 @@ export default function CategoriesPage() {
             <Button
               onClick={handleMerge}
               disabled={!mergeSource || !mergeTarget || mergeSource === mergeTarget}
+              data-testid="merge-button"
             >
               カテゴリを統合
             </Button>
@@ -281,7 +283,7 @@ export default function CategoriesPage() {
                 <div className="space-y-2">
                   <Label>整理先カテゴリ（既存）</Label>
                   <Select value={assignTarget} onValueChange={setAssignTarget}>
-                    <SelectTrigger>
+                    <SelectTrigger data-testid="assign-target-select">
                       <SelectValue placeholder="既存カテゴリを選択" />
                     </SelectTrigger>
                     <SelectContent>
@@ -296,6 +298,7 @@ export default function CategoriesPage() {
                 <div className="space-y-2">
                   <Label>または新規カテゴリ名</Label>
                   <Input
+                    data-testid="assign-new-category-input"
                     value={assignNewCategory}
                     onChange={(e) => setAssignNewCategory(e.target.value)}
                     placeholder="新しいカテゴリ名を入力"
@@ -309,6 +312,7 @@ export default function CategoriesPage() {
                 disabled={
                   !assignTarget && !assignNewCategory.trim()
                 }
+                data-testid="assign-button"
               >
                 未分類を整理
               </Button>

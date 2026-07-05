@@ -231,9 +231,14 @@ export async function seedResults(
           db.close();
           resolve();
         };
-        tx.onerror = () => reject(tx.error);
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
       };
-      request.onerror = () => reject(request.error);
+      request.onerror = () => {
+        reject(request.error);
+      };
     });
   }, { dbName: DB_NAME, data: results });
 }
@@ -273,9 +278,14 @@ export async function seedSessions(
           db.close();
           resolve();
         };
-        tx.onerror = () => reject(tx.error);
+        tx.onerror = () => {
+          db.close();
+          reject(tx.error);
+        };
       };
-      request.onerror = () => reject(request.error);
+      request.onerror = () => {
+        reject(request.error);
+      };
     });
   }, { dbName: DB_NAME, data: sessions });
 }
@@ -334,6 +344,51 @@ export async function getQuizzes(page: Page): Promise<Array<Record<string, unkno
       request.onerror = () => reject(request.error);
     });
   }, DB_NAME);
+}
+
+export async function seedFile(
+  page: Page,
+  file: Record<string, unknown>
+): Promise<number> {
+  return page.evaluate(({ dbName, data }) => {
+    function ensure(db: IDBDatabase): void {
+      if (!db.objectStoreNames.contains("files")) {
+        db.createObjectStore("files", { keyPath: "id", autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains("quizzes")) {
+        db.createObjectStore("quizzes", { keyPath: "id", autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains("results")) {
+        db.createObjectStore("results", { keyPath: "id", autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains("sessions")) {
+        db.createObjectStore("sessions", { keyPath: "id" });
+      }
+    }
+    return new Promise<number>((resolve, reject) => {
+      const request = indexedDB.open(dbName);
+      request.onupgradeneeded = () => {
+        ensure(request.result);
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction("files", "readwrite");
+        const store = tx.objectStore("files");
+        const addReq = store.add(data);
+        addReq.onsuccess = () => {
+          db.close();
+          resolve(addReq.result as number);
+        };
+        addReq.onerror = () => {
+          db.close();
+          reject(addReq.error);
+        };
+      };
+      request.onerror = () => {
+        reject(request.error);
+      };
+    });
+  }, { dbName: DB_NAME, data: file });
 }
 
 export async function seedCompletedSession(

@@ -45,6 +45,7 @@ import { useQuizSaveQualityCheck } from "@/hooks/use-quiz-save-quality-check";
 import {
   mergeUniqueGeneratedQuizzes,
 } from "@/lib/quiz-dedupe";
+import { MAX_REGENERATION_ATTEMPTS } from "@/lib/quiz-regeneration";
 
 export default function CreateQuizPage() {
   const router = useRouter();
@@ -93,10 +94,8 @@ export default function CreateQuizPage() {
 
   const {
     qualityWarning,
-    qualityWarningConfirmed,
     resetQualityWarning,
     confirmOrBlockByQuality,
-    markWarningConfirmed,
   } = useQuizSaveQualityCheck();
 
   // ファイルIDからファイル情報を取得
@@ -252,12 +251,11 @@ export default function CreateQuizPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [generationOptions, newCategory, file, analysisWarningConfirmed]);
+  }, [generationOptions, newCategory, file, analysisWarningConfirmed, resetQualityWarning]);
 
   // クイズを保存する関数
   const handleSaveQuizzes = useCallback(async () => {
     setError(null);
-    resetQualityWarning();
 
     if (quizzesToSave.length === 0) {
       setError("保存するクイズがありません");
@@ -345,12 +343,12 @@ export default function CreateQuizPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [quizzesToSave, generationOptions.category, generationOptions.difficulty, generationOptions.count, newCategory, resetQualityWarning, confirmOrBlockByQuality, router, file, generationResult]);
+  }, [quizzesToSave, generationOptions.category, generationOptions.difficulty, generationOptions.count, newCategory, confirmOrBlockByQuality, router, file, generationResult]);
 
   // 不足分追加生成
   const handleRegenerateMissing = useCallback(async () => {
     if (!file || isRegeneratingMissing) return;
-    if (regenerationAttemptCount >= 2) return;
+    if (regenerationAttemptCount >= MAX_REGENERATION_ATTEMPTS) return;
 
     const shortage = lastShortageCount > 0
       ? lastShortageCount
@@ -426,7 +424,7 @@ export default function CreateQuizPage() {
       if (newShortage > 0) {
         if (regenerationAttemptCount + 1 >= 2) {
           setError(
-            `追加生成は2回まで実行しました。保存可能な${merged.length}問で続行できます。`
+              `追加生成は${MAX_REGENERATION_ATTEMPTS}回まで実行しました。保存可能な${merged.length}問で続行できます。`
           );
         } else {
           setError(
@@ -531,10 +529,6 @@ export default function CreateQuizPage() {
       );
       return;
     }
-    if (qualityReport.hasWarnings) {
-      // Warning through hook
-    }
-
     const updatedQuizzes = [...generatedQuizzes];
     updatedQuizzes[editingQuizIndex] = normalized;
 
@@ -753,14 +747,15 @@ export default function CreateQuizPage() {
                   generationResult={generationResult}
                   requestedCount={generationOptions.count}
                   regenerationAttemptCount={regenerationAttemptCount}
-                  maxRegenerationAttempts={2}
+                   maxRegenerationAttempts={MAX_REGENERATION_ATTEMPTS}
                   onToggleQuizSelection={toggleQuizSelection}
                   onStartEditMode={startEditMode}
                   onCancelEditMode={cancelEditMode}
                   onSaveEditedQuiz={saveEditedQuiz}
                   onEditedQuizChange={setEditedQuiz}
-                  onCurrentQuizIndexChange={setCurrentQuizIndex}
-                  onSaveQuizzes={handleSaveQuizzes}
+                   onCurrentQuizIndexChange={setCurrentQuizIndex}
+                   onBackToOptions={() => setActiveTab("options")}
+                   onSaveQuizzes={handleSaveQuizzes}
                   onRegenerateMissing={handleRegenerateMissing}
                   isSaving={isLoading}
                   isRegeneratingMissing={isRegeneratingMissing}

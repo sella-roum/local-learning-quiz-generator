@@ -25,8 +25,8 @@ export function validateCategoryName(name: string): { valid: boolean; message?: 
 }
 
 function getCategoryName(quiz: Quiz): string {
-  const cat = quiz.category;
-  if (!cat || cat.trim() === "") {
+  const cat = normalizeCategoryName(quiz.category || "");
+  if (!cat) {
     return UNCATEGORIZED_LABEL;
   }
   return cat;
@@ -121,18 +121,13 @@ export async function assignUncategorizedQuizzes(targetName: string): Promise<nu
     throw new Error(validation.message);
   }
 
-  const allQuizzes = await db.quizzes.toArray();
-  const uncategorized = allQuizzes.filter((q) => !q.category || q.category.trim() === "");
-
-  if (uncategorized.length === 0) return 0;
-
   const now = new Date();
-  for (const quiz of uncategorized) {
-    await db.quizzes.update(quiz.id as number, {
+  const count = await db.quizzes
+    .filter((q) => !q.category || q.category.trim() === "")
+    .modify({
       category: normalizedTarget,
       updatedAt: now,
     });
-  }
 
-  return uncategorized.length;
+  return count;
 }

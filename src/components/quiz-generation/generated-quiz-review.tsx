@@ -26,7 +26,7 @@ import {
 } from "lucide-react";
 import type { GenerateQuiz } from "@/lib/api-utils";
 
-interface EditedQuizData {
+export interface EditedQuizData {
   category: string;
   question: string;
   options: string[];
@@ -58,6 +58,7 @@ interface GeneratedQuizReviewProps {
   onSaveEditedQuiz: () => void;
   onEditedQuizChange: (quiz: EditedQuizData) => void;
   onCurrentQuizIndexChange: (index: number) => void;
+  onBackToOptions: () => void;
   onSaveQuizzes: () => void;
   onRegenerateMissing: () => void;
   isSaving: boolean;
@@ -82,6 +83,7 @@ export function GeneratedQuizReview({
   onSaveEditedQuiz,
   onEditedQuizChange,
   onCurrentQuizIndexChange,
+  onBackToOptions,
   onSaveQuizzes,
   onRegenerateMissing,
   isSaving,
@@ -343,7 +345,7 @@ export function GeneratedQuizReview({
       <CardFooter className="flex justify-between">
         <Button
           variant="outline"
-          onClick={() => onCurrentQuizIndexChange(0)}
+          onClick={onBackToOptions}
         >
           <ArrowLeft className="mr-2 h-4 w-4" />
           オプションに戻る

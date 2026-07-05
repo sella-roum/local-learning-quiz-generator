@@ -55,7 +55,9 @@ The following E2E test files have been added for new features:
 - `tests/e2e/category-management-flow.spec.ts` — Category list, rename, merge, organize
 - `tests/e2e/regenerate-missing-flow.spec.ts` — Quiz shortage warning and regenerate button
 
-All E2E tests use `page.route()` to mock API responses and do not call the real Gemini API.
+E2E tests use two strategies:
+- **API-mocked tests**: `page.route()` mocks `/api/extract-keywords-summary` and `/api/generate-quiz` (e.g., `quiz-generation-flow.spec.ts`, `regenerate-missing-flow.spec.ts`)
+- **DB-seeded tests**: IndexedDB is seeded directly via `page.evaluate()` without calling any AI APIs (e.g., `review-mode-flow.spec.ts`, `category-management-flow.spec.ts`, `quiz-play-flow.spec.ts`)
 
 ### Pre-merge Checklist
 

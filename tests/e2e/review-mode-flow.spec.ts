@@ -31,7 +31,7 @@ test.describe("Review mode flow", () => {
     await page.waitForLoadState("networkidle");
 
     await expect(page.getByText("弱点復習")).toBeVisible();
-    await expect(page.getByText("直近3回の完了セッション")).toBeVisible();
+    await expect(page.getByText("復習対象問題数")).toBeVisible();
     await expect(page.getByText("弱点復習を開始")).toBeVisible();
   });
 

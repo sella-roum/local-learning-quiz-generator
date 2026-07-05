@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { clearAppIndexedDb, seedQuizzes, getQuizzes } from "./helpers/indexeddb";
+import { clearAppIndexedDb, seedQuizzes } from "./helpers/indexeddb";
 import { MOCK_MULTI_CATEGORY_QUIZZES } from "./helpers/test-data";
 
 test.describe("Category management flow", () => {
@@ -23,16 +23,15 @@ test.describe("Category management flow", () => {
     await page.goto("/categories");
     await page.waitForLoadState("networkidle");
 
-    // Select the rename source category
-    const renameSelects = page.getByRole("combobox");
-    await renameSelects.first().click();
+    // Select the rename source category via data-testid
+    await page.getByTestId("rename-source-select").click();
     await page.getByRole("option", { name: "Science" }).click();
 
     // Enter new name
-    await page.getByPlaceholder("新しいカテゴリ名を入力").first().fill("Biology");
+    await page.getByTestId("rename-target-input").fill("Biology");
 
     // Click rename button
-    await page.getByText("カテゴリ名を変更").click();
+    await page.getByTestId("rename-button").click();
 
     // Verify success message
     await expect(page.getByText("カテゴリ名を変更しました")).toBeVisible();
@@ -50,17 +49,16 @@ test.describe("Category management flow", () => {
     await page.goto("/categories");
     await page.waitForLoadState("networkidle");
 
-    // Select merge source
-    const comboboxes = page.getByRole("combobox");
-    await comboboxes.nth(1).click();
+    // Select merge source via data-testid
+    await page.getByTestId("merge-source-select").click();
     await page.getByRole("option", { name: "Math" }).click();
 
-    // Select merge target
-    await comboboxes.nth(2).click();
+    // Select merge target via data-testid
+    await page.getByTestId("merge-target-select").click();
     await page.getByRole("option", { name: "Science" }).click();
 
     // Click merge button
-    await page.getByText("カテゴリを統合").click();
+    await page.getByTestId("merge-button").click();
 
     await expect(page.getByText("カテゴリを統合しました")).toBeVisible();
   });
@@ -72,11 +70,10 @@ test.describe("Category management flow", () => {
     await page.goto("/categories");
     await page.waitForLoadState("networkidle");
 
-    // Fill new category name
-    const inputs = page.getByPlaceholder("新しいカテゴリ名を入力");
-    await inputs.last().fill("Organized");
+    // Fill new category name via data-testid
+    await page.getByTestId("assign-new-category-input").fill("Organized");
 
-    await page.getByText("未分類を整理").click();
+    await page.getByTestId("assign-button").click();
 
     await expect(page.getByText("未分類クイズを整理しました")).toBeVisible();
   });

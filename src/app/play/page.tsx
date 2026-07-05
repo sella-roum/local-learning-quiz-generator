@@ -278,7 +278,7 @@ export default function PlayPage() {
           </Alert>
         )}
 
-        <div className="grid gap-6 md:grid-cols-2">
+        <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
           <Card>
             <CardHeader>
               <CardTitle>クイズを開始</CardTitle>
@@ -381,9 +381,8 @@ export default function PlayPage() {
 
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2">
+              <CardTitle>
                 弱点復習
-                <Badge variant="secondary" className="text-xs">弱点復習</Badge>
               </CardTitle>
             </CardHeader>
             <CardContent>
@@ -427,9 +426,16 @@ export default function PlayPage() {
                 }
                 className="w-full"
               >
-                {reviewQuizIds && reviewQuizIds.length > 0
-                  ? "弱点復習を開始"
-                  : "復習対象がありません"}
+                {isStartingQuiz ? (
+                  <div className="flex items-center">
+                    <div className="animate-spin mr-2 h-4 w-4 border-2 border-b-transparent border-white rounded-full"></div>
+                    準備中...
+                  </div>
+                ) : reviewQuizIds && reviewQuizIds.length > 0 ? (
+                  "弱点復習を開始"
+                ) : (
+                  "復習対象がありません"
+                )}
               </Button>
             </CardFooter>
           </Card>

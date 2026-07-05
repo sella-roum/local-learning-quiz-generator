@@ -45,11 +45,7 @@ export async function getRecentIncorrectQuizIds(): Promise<number[]> {
   const incorrectQuizIds = extractIncorrectQuizIdsFromResults(results);
   if (incorrectQuizIds.length === 0) return [];
 
-  const existingQuizIds = new Set(
-    (await db.quizzes.where("id").anyOf(incorrectQuizIds).toArray()).map((q) => q.id as number)
-  );
-
-  return incorrectQuizIds.filter((id) => existingQuizIds.has(id));
+  return filterExistingQuizIds(incorrectQuizIds);
 }
 
 export async function getIncorrectQuizIdsForSession(sessionId: string): Promise<number[]> {
@@ -57,11 +53,13 @@ export async function getIncorrectQuizIdsForSession(sessionId: string): Promise<
   const incorrectQuizIds = extractIncorrectQuizIdsFromResults(results);
   if (incorrectQuizIds.length === 0) return [];
 
-  const existingQuizIds = new Set(
-    (await db.quizzes.where("id").anyOf(incorrectQuizIds).toArray()).map((q) => q.id as number)
-  );
+  return filterExistingQuizIds(incorrectQuizIds);
+}
 
-  return incorrectQuizIds.filter((id) => existingQuizIds.has(id));
+async function filterExistingQuizIds(ids: number[]): Promise<number[]> {
+  const existing = await db.quizzes.where("id").anyOf(ids).toArray();
+  const existingIds = new Set(existing.map((q) => q.id as number));
+  return ids.filter((id) => existingIds.has(id));
 }
 
 export async function createReviewSessionFromQuizIds(input: {
@@ -74,8 +72,7 @@ export async function createReviewSessionFromQuizIds(input: {
     throw new Error("復習対象のクイズがありません");
   }
 
-  const existing = await db.quizzes.where("id").anyOf(quizIds).toArray();
-  const existingIds = Array.from(new Set(existing.map((q) => q.id as number)));
+  const existingIds = await filterExistingQuizIds(quizIds);
 
   if (existingIds.length === 0) {
     throw new Error("復習対象のクイズがありません");

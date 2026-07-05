@@ -43,6 +43,7 @@ export default function ResultsPage() {
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [integrityWarning, setIntegrityWarning] = useState<string | null>(null);
   const [isStartingRetry, setIsStartingRetry] = useState(false);
 
@@ -119,10 +120,11 @@ export default function ResultsPage() {
   const handleRetryIncorrect = async () => {
     if (!sessionId || incorrectCount === 0 || isStartingRetry) return;
     setIsStartingRetry(true);
+    setRetryError(null);
     try {
       const quizIds = await getIncorrectQuizIdsForSession(sessionId);
       if (quizIds.length === 0) {
-        setError("復習対象のクイズが見つかりませんでした");
+        setRetryError("復習対象のクイズが見つかりませんでした");
         return;
       }
       const newSessionId = await createReviewSessionFromQuizIds({
@@ -132,7 +134,7 @@ export default function ResultsPage() {
       router.push(`/play/session?sessionId=${newSessionId}&timeLimit=30`);
     } catch (error) {
       console.error("復習セッションの開始中にエラーが発生しました:", error);
-      setError("復習セッションの開始中にエラーが発生しました");
+      setRetryError("復習セッションの開始中にエラーが発生しました");
     } finally {
       setIsStartingRetry(false);
     }
@@ -313,6 +315,13 @@ export default function ResultsPage() {
                   <AlertCircle className="h-4 w-4" />
                   <AlertTitle>整合性警告</AlertTitle>
                   <AlertDescription>{integrityWarning}</AlertDescription>
+                </Alert>
+              )}
+              {retryError && (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertTitle>復習開始エラー</AlertTitle>
+                  <AlertDescription>{retryError}</AlertDescription>
                 </Alert>
               )}
             </div>
