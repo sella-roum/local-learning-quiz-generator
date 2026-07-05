@@ -232,6 +232,7 @@ export const FileUpload = forwardRef<HTMLDivElement, FileUploadProps>(
                 onChange={handleFileChange}
                 disabled={isUploading}
                 className="hidden"
+                data-testid="file-upload-input"
               />
               <Button
                 variant="outline"

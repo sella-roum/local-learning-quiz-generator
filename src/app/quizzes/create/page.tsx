@@ -735,6 +735,7 @@ export default function CreateQuizPage() {
                         !newCategory) ||
                       generationOptions.category === ""
                     }
+                    data-testid="generate-quiz-button"
                   >
                     {isLoading ? (
                       <>
@@ -1000,6 +1001,7 @@ export default function CreateQuizPage() {
                           <Button
                             onClick={handleSaveQuizzes}
                             disabled={isLoading || quizzesToSave.length === 0}
+                            data-testid="save-generated-quizzes-button"
                           >
                             {isLoading ? (
                               <>

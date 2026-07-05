@@ -115,3 +115,18 @@ Run with: `npm run test:e2e`
 Located in `tests/e2e/`. Requires Playwright browsers installed (`npx playwright install`).
 
 E2E tests require a running development server (handled automatically by Playwright's webServer config).
+
+**Mock strategy:**
+
+E2E tests are split into two categories:
+
+1. **UI-flow E2E** (`quiz-generation-flow.spec.ts`) — Uses `page.route()` to mock `/api/extract-keywords-summary` and `/api/generate-quiz`. Verifies the full UI flow from file upload to quiz saving without calling real AI APIs.
+
+2. **DB-seeded E2E** (`quiz-play-flow.spec.ts`, `import-export-flow.spec.ts`) — Seeds test data into IndexedDB via `page.evaluate()`. Does not call any AI API routes. Used for testing play, results, and import/export flows.
+
+**Token handling:**
+
+- E2E tests do not require `APP_ACCESS_TOKEN`.
+- Mocked API routes bypass server-side AI calls, so no token is needed even in development.
+- If E2E is run against a production build with `APP_ACCESS_TOKEN` set, the same token must be seeded into localStorage before API requests.
+- E2E is not part of the default required CI (`npm run check`). Use `workflow_dispatch` on the E2E GitHub Actions workflow or run locally with `npm run test:e2e`.

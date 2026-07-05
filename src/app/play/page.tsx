@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { MainLayout } from "@/components/main-layout";
+import { shuffleArray } from "@/lib/random";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -171,7 +172,7 @@ export default function PlayPage() {
       }
 
       // ランダムにクイズを選択
-      const shuffledIds = [...filteredQuizIds].sort(() => Math.random() - 0.5);
+      const shuffledIds = shuffleArray(filteredQuizIds);
       const selectedIds = shuffledIds.slice(0, quizCount);
 
       // クイズ選択が成功した場合のみセッションを作成
