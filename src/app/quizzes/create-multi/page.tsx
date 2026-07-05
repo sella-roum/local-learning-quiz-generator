@@ -14,7 +14,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -25,31 +24,10 @@ import {
 } from "@/components/ui/select";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover";
-import {
-  Command,
-  CommandEmpty,
-  CommandGroup,
-  CommandInput,
-  CommandItem,
-  CommandList,
-} from "@/components/ui/command";
-import {
-  Check,
-  ChevronsUpDown,
   AlertCircle,
   Loader2,
-  Save,
-  Plus,
   FileText,
-  Edit,
-  X,
-  ArrowLeft,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import { db, type FileItem, type Quiz } from "@/lib/db";
 import { generateQuizzes, type GenerateQuiz, getErrorCode } from "@/lib/api-utils";
 import { TokenInputModal } from "@/components/token-input-modal";
@@ -61,11 +39,14 @@ import {
   distributeQuizCount,
   trimQuizzesToCount,
 } from "@/lib/quiz-generation";
-import { checkQuizQuality } from "@/lib/quiz-quality";
 import { shouldWarnBeforeGeneration } from "@/lib/file-analysis";
+import { checkQuizQuality } from "@/lib/quiz-quality";
 import { PROMPT_VERSIONS } from "@/lib/prompt-versions";
-import { useLiveQuery } from "dexie-react-hooks";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { CategorySelector } from "@/components/quiz-generation/category-selector";
+import { GeneratedQuizReview } from "@/components/quiz-generation/generated-quiz-review";
+import { useQuizSaveQualityCheck } from "@/hooks/use-quiz-save-quality-check";
+import { mergeUniqueGeneratedQuizzes } from "@/lib/quiz-dedupe";
 
 export default function CreateMultiQuizPage() {
   const router = useRouter();
@@ -97,25 +78,24 @@ export default function CreateMultiQuizPage() {
     category: "",
     prompt: "",
   });
-  const [openCategorySelect, setOpenCategorySelect] = useState(false);
   const [newCategory, setNewCategory] = useState("");
   const [activeTab, setActiveTab] = useState("options");
   const [selectedFileIndex, setSelectedFileIndex] = useState(0);
   const [quizzesToSave, setQuizzesToSave] = useState<GenerateQuiz[]>([]);
   const [editMode, setEditMode] = useState(false);
   const [editingQuizIndex, setEditingQuizIndex] = useState<number | null>(null);
-  const [qualityWarning, setQualityWarning] = useState<string | null>(null);
-  const [qualityWarningConfirmed, setQualityWarningConfirmed] = useState(false);
   const [analysisWarningConfirmed, setAnalysisWarningConfirmed] = useState(false);
+  const [regenerationAttemptCount, setRegenerationAttemptCount] = useState(0);
+  const [isRegeneratingMissing, setIsRegeneratingMissing] = useState(false);
+  const [lastShortageCount, setLastShortageCount] = useState(0);
 
-  // 既存のカテゴリを取得
-  const categories = useLiveQuery(async () => {
-    const quizzes = await db.quizzes.toArray();
-    const categorySet = new Set(
-      quizzes.map((quiz) => quiz.category).filter(Boolean)
-    );
-    return Array.from(categorySet);
-  }, []);
+  const {
+    qualityWarning,
+    qualityWarningConfirmed,
+    resetQualityWarning,
+    confirmOrBlockByQuality,
+    markWarningConfirmed,
+  } = useQuizSaveQualityCheck();
 
   // ファイルIDからファイル情報を取得
   useEffect(() => {
@@ -161,9 +141,11 @@ export default function CreateMultiQuizPage() {
 
     setIsLoading(true);
     setError(null);
-    setQualityWarningConfirmed(false);
+    resetQualityWarning();
     setGeneratedQuizzes([]);
     setQuizzesToSave([]);
+    setRegenerationAttemptCount(0);
+    setLastShortageCount(0);
 
     try {
       let allQuizzes: GenerateQuiz[] = [];
@@ -174,6 +156,11 @@ export default function CreateMultiQuizPage() {
         generationOptions.count,
         files.length
       );
+
+      const effectiveCategory =
+        generationOptions.category === "__new__"
+          ? newCategory.trim() || "一般"
+          : generationOptions.category || "一般";
 
       // 各ファイルからクイズを生成
       for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
@@ -211,10 +198,7 @@ export default function CreateMultiQuizPage() {
           {
             ...generationOptions,
             count: quizCountForFile,
-            category:
-              generationOptions.category === "新規カテゴリを作成"
-                ? newCategory
-                : generationOptions.category,
+            category: effectiveCategory,
           }
         );
 
@@ -236,10 +220,7 @@ export default function CreateMultiQuizPage() {
         } = normalizeGeneratedQuizzes(quizzesWithFileInfo, {
           fileId: file.id,
           fileName: file.name,
-          category:
-            generationOptions.category === "新規カテゴリを作成"
-              ? newCategory
-              : generationOptions.category,
+          category: effectiveCategory,
           difficulty: generationOptions.difficulty,
         });
 
@@ -282,17 +263,17 @@ export default function CreateMultiQuizPage() {
       if (allQuizzes.length > 0) {
         setCurrentQuizIndex(0);
         setEditedQuiz({
-          category:
-            allQuizzes[0].category ||
-            (generationOptions.category === "新規カテゴリを作成"
-              ? newCategory
-              : generationOptions.category),
+          category: allQuizzes[0].category || effectiveCategory,
           question: allQuizzes[0].question,
           options: [...allQuizzes[0].options],
           correctOptionIndex: allQuizzes[0].correctOptionIndex,
           explanation: allQuizzes[0].explanation || "",
         });
         setActiveTab("review");
+      }
+
+      if (allQuizzes.length < generationOptions.count) {
+        setLastShortageCount(generationOptions.count - allQuizzes.length);
       }
     } catch (error) {
       console.error("クイズ生成中にエラーが発生しました:", error);
@@ -314,7 +295,7 @@ export default function CreateMultiQuizPage() {
   // クイズを保存する関数
   const handleSaveQuizzes = useCallback(async () => {
     setError(null);
-    setQualityWarning(null);
+    resetQualityWarning();
 
     if (quizzesToSave.length === 0) {
       setError("保存するクイズがありません");
@@ -324,6 +305,11 @@ export default function CreateMultiQuizPage() {
     try {
       setIsLoading(true);
 
+      const effectiveCategory =
+        generationOptions.category === "__new__"
+          ? newCategory.trim() || "一般"
+          : generationOptions.category || "一般";
+
       // 保存前に1件ずつ正規化（fileId/fileNameを維持するため）
       const normalizedQuizzes: GenerateQuiz[] = [];
       let rejectedCount = 0;
@@ -332,10 +318,7 @@ export default function CreateMultiQuizPage() {
         const { quiz: normalized } = normalizeGeneratedQuiz(quiz, {
           fileId: quiz.fileId,
           fileName: quiz.fileName,
-          category:
-            generationOptions.category === "新規カテゴリを作成"
-              ? newCategory
-              : generationOptions.category,
+          category: effectiveCategory,
           difficulty: generationOptions.difficulty,
         });
 
@@ -360,26 +343,12 @@ export default function CreateMultiQuizPage() {
         return;
       }
 
-      // 保存前品質チェック
-      const qualityReports = normalizedQuizzes.map((q) =>
-        checkQuizQuality(q)
-      );
-      const errorReports = qualityReports.filter((r) => r.hasErrors);
-      const warningReports = qualityReports.filter((r) => r.hasWarnings);
-
-      if (errorReports.length > 0) {
-        setError(
-          "保存できないクイズがあります。問題文、選択肢、正解番号を確認してください。"
-        );
-        setIsLoading(false);
-        return;
-      }
-
-      if (warningReports.length > 0 && !qualityWarningConfirmed) {
-        setQualityWarning(
-          `${warningReports.length}問に品質上の注意があります。例: 解説なし、問題文が短すぎる。内容を確認し、問題なければもう一度保存してください。`
-        );
-        setQualityWarningConfirmed(true);
+      // 保存前品質チェック（共通hook）
+      const qualityCheck = confirmOrBlockByQuality(normalizedQuizzes);
+      if (qualityCheck.blocked) {
+        if (qualityCheck.errorMessage) {
+          setError(qualityCheck.errorMessage);
+        }
         setIsLoading(false);
         return;
       }
@@ -414,27 +383,136 @@ export default function CreateMultiQuizPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [quizzesToSave, generationOptions.category, generationOptions.difficulty, generationOptions.count, newCategory, qualityWarningConfirmed, router]);
+  }, [quizzesToSave, generationOptions.category, generationOptions.difficulty, generationOptions.count, newCategory, resetQualityWarning, confirmOrBlockByQuality, router]);
 
-  // カテゴリ選択の処理
-  const handleCategorySelect = (category: string) => {
-    if (category === "新規カテゴリを作成") {
-      setGenerationOptions({
-        ...generationOptions,
-        category,
-      });
-    } else {
-      setGenerationOptions({
-        ...generationOptions,
-        category,
-      });
-      setOpenCategorySelect(false);
+  // 不足分追加生成
+  const handleRegenerateMissing = useCallback(async () => {
+    if (files.length === 0 || isRegeneratingMissing) return;
+    if (regenerationAttemptCount >= 2) return;
+
+    const shortage = lastShortageCount > 0
+      ? lastShortageCount
+      : Math.max(0, generationOptions.count - generatedQuizzes.length);
+    if (shortage <= 0) return;
+
+    setIsRegeneratingMissing(true);
+    setError(null);
+
+    try {
+      const quizCountsByFile = distributeQuizCount(shortage, files.length);
+      const effectiveCategory =
+        generationOptions.category === "__new__"
+          ? newCategory.trim() || "一般"
+          : generationOptions.category || "一般";
+
+      let newQuizzes: GenerateQuiz[] = [];
+
+      for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
+        const file = files[fileIndex];
+        const quizCountForFile = quizCountsByFile[fileIndex] ?? 0;
+
+        if (quizCountForFile <= 0) continue;
+
+        let fileContent: string | ArrayBuffer;
+        if (file.type.startsWith("text/") || file.type === "application/pdf") {
+          fileContent = file.extractedText || "";
+        } else {
+          fileContent = await file.blob.arrayBuffer();
+        }
+
+        const fileObject = new File([file.blob], file.name, { type: file.type });
+
+        const genResult = await generateQuizzes(
+          fileObject,
+          fileContent,
+          file.keywords,
+          file.summary || "",
+          file.structure || "",
+          {
+            ...generationOptions,
+            count: quizCountForFile,
+            category: effectiveCategory,
+          }
+        );
+
+        const quizzesWithFileInfo = genResult.quizzes.map((quiz) => ({
+          ...quiz,
+          fileId: file.id,
+          fileName: file.name,
+        }));
+
+        const { quizzes: normalizedQuizzes } = normalizeGeneratedQuizzes(
+          quizzesWithFileInfo,
+          {
+            fileId: file.id,
+            fileName: file.name,
+            category: effectiveCategory,
+            difficulty: generationOptions.difficulty,
+          }
+        );
+
+        const trimmed = trimQuizzesToCount(normalizedQuizzes, quizCountForFile);
+        newQuizzes = [...newQuizzes, ...trimmed];
+      }
+
+      newQuizzes = trimQuizzesToCount(newQuizzes, shortage);
+
+      // 重複を除外して既存のgeneratedQuizzesへ追加
+      const { merged, duplicateCount: _dc } = mergeUniqueGeneratedQuizzes(
+        generatedQuizzes,
+        newQuizzes
+      );
+      setGeneratedQuizzes(merged);
+
+      // quizzesToSaveにも重複しないものだけ追加
+      const { merged: mergedSave } = mergeUniqueGeneratedQuizzes(
+        quizzesToSave,
+        newQuizzes
+      );
+      setQuizzesToSave(mergedSave);
+
+      setRegenerationAttemptCount((prev) => prev + 1);
+
+      const newShortage = Math.max(0, generationOptions.count - merged.length);
+      setLastShortageCount(newShortage);
+
+      if (newShortage > 0) {
+        if (regenerationAttemptCount + 1 >= 2) {
+          setError(
+            `追加生成は2回まで実行しました。保存可能な${merged.length}問で続行できます。`
+          );
+        } else {
+          setError(
+            `追加生成後も不足しています（不足: ${newShortage}問）。もう一度追加生成できます。`
+          );
+        }
+      } else {
+        setError(null);
+      }
+    } catch (error) {
+      console.error("追加生成中にエラーが発生しました:", error);
+      setError(
+        error instanceof Error
+          ? error.message
+          : "追加生成中にエラーが発生しました"
+      );
+    } finally {
+      setIsRegeneratingMissing(false);
     }
-  };
+  }, [
+    files,
+    generationOptions,
+    newCategory,
+    generatedQuizzes,
+    quizzesToSave,
+    lastShortageCount,
+    regenerationAttemptCount,
+    isRegeneratingMissing,
+  ]);
 
   // クイズの選択状態を切り替える
   const toggleQuizSelection = (index: number) => {
-    setQualityWarningConfirmed(false);
+    resetQualityWarning();
     setQuizzesToSave((prev) => {
       const isSelected = prev.some((q) => q === generatedQuizzes[index]);
 
@@ -444,11 +522,6 @@ export default function CreateMultiQuizPage() {
         return [...prev, generatedQuizzes[index]];
       }
     });
-  };
-
-  // クイズが選択されているかチェック
-  const isQuizSelected = (index: number) => {
-    return quizzesToSave.some((q) => q === generatedQuizzes[index]);
   };
 
   // 編集モードを開始
@@ -476,7 +549,7 @@ export default function CreateMultiQuizPage() {
     if (editingQuizIndex === null) return;
 
     setError(null);
-    setQualityWarning(null);
+    resetQualityWarning();
 
     const originalQuiz = generatedQuizzes[editingQuizIndex];
 
@@ -511,9 +584,6 @@ export default function CreateMultiQuizPage() {
       );
       return;
     }
-    if (qualityReport.hasWarnings) {
-      setQualityWarning("保存前に品質上の注意があります。");
-    }
 
     const updatedQuizzes = [...generatedQuizzes];
     updatedQuizzes[editingQuizIndex] = normalized;
@@ -521,7 +591,8 @@ export default function CreateMultiQuizPage() {
     setGeneratedQuizzes(updatedQuizzes);
 
     // 選択済みのクイズも更新
-    if (isQuizSelected(editingQuizIndex)) {
+    const isSelected = quizzesToSave.some((q) => q === generatedQuizzes[editingQuizIndex]);
+    if (isSelected) {
       const updatedSaveQuizzes = [...quizzesToSave];
       const saveIndex = updatedSaveQuizzes.findIndex(
         (q) => q === generatedQuizzes[editingQuizIndex]
@@ -532,7 +603,6 @@ export default function CreateMultiQuizPage() {
       }
     }
 
-    setQualityWarningConfirmed(false);
     setEditMode(false);
     setEditingQuizIndex(null);
   };
@@ -689,85 +759,15 @@ export default function CreateMultiQuizPage() {
                     </div>
 
                     <div className="space-y-2 sm:col-span-2">
-                      <Label>カテゴリ</Label>
-                      <div className="flex gap-2">
-                        <Popover
-                          open={openCategorySelect}
-                          onOpenChange={setOpenCategorySelect}
-                        >
-                          <PopoverTrigger asChild>
-                            <Button
-                              variant="outline"
-                              role="combobox"
-                              aria-expanded={openCategorySelect}
-                              className="w-full justify-between"
-                            >
-                              {generationOptions.category ===
-                              "新規カテゴリを作成"
-                                ? "新規カテゴリを作成"
-                                : generationOptions.category}
-                              <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
-                            </Button>
-                          </PopoverTrigger>
-                          <PopoverContent className="w-full p-0">
-                            <Command>
-                              <CommandInput placeholder="カテゴリを検索..." />
-                              <CommandList>
-                                <CommandEmpty>
-                                  カテゴリが見つかりません
-                                </CommandEmpty>
-                                <CommandGroup>
-                                  {categories?.map((category) => (
-                                    <CommandItem
-                                      key={category}
-                                      value={category}
-                                      onSelect={() =>
-                                        handleCategorySelect(category)
-                                      }
-                                    >
-                                      <Check
-                                        className={cn(
-                                          "mr-2 h-4 w-4",
-                                          generationOptions.category ===
-                                            category
-                                            ? "opacity-100"
-                                            : "opacity-0"
-                                        )}
-                                      />
-                                      {category}
-                                    </CommandItem>
-                                  ))}
-                                  <CommandItem
-                                    value="新規カテゴリを作成"
-                                    onSelect={() => {
-                                      handleCategorySelect(
-                                        "新規カテゴリを作成"
-                                      );
-                                      setOpenCategorySelect(false);
-                                    }}
-                                  >
-                                    <Plus className="mr-2 h-4 w-4" />
-                                    新規カテゴリを作成
-                                  </CommandItem>
-                                </CommandGroup>
-                              </CommandList>
-                            </Command>
-                          </PopoverContent>
-                        </Popover>
-                      </div>
+                      <CategorySelector
+                        value={generationOptions.category}
+                        newCategory={newCategory}
+                        onValueChange={(value) =>
+                          setGenerationOptions({ ...generationOptions, category: value })
+                        }
+                        onNewCategoryChange={setNewCategory}
+                      />
                     </div>
-
-                    {generationOptions.category === "新規カテゴリを作成" && (
-                      <div className="space-y-2 sm:col-span-2">
-                        <Label htmlFor="newCategory">新規カテゴリ名</Label>
-                        <Input
-                          id="newCategory"
-                          value={newCategory}
-                          onChange={(e) => setNewCategory(e.target.value)}
-                          placeholder="新しいカテゴリ名を入力"
-                        />
-                      </div>
-                    )}
 
                     <div className="space-y-2 sm:col-span-2">
                       <Label htmlFor="prompt">カスタムプロンプト（任意）</Label>
@@ -795,9 +795,8 @@ export default function CreateMultiQuizPage() {
                     onClick={handleGenerateQuizzes}
                     disabled={
                       isLoading ||
-                      (generationOptions.category === "新規カテゴリを作成" &&
-                        !newCategory) ||
-                      generationOptions.category === ""
+                      (generationOptions.category === "__new__" &&
+                        !newCategory.trim())
                     }
                   >
                     {isLoading ? (
@@ -815,271 +814,29 @@ export default function CreateMultiQuizPage() {
 
             <TabsContent value="review" className="space-y-6">
               {generatedQuizzes.length > 0 && (
-                <>
-                  {editMode && editingQuizIndex !== null ? (
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>クイズ編集</CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="space-y-4">
-                          <div className="space-y-2">
-                            <Label htmlFor="category">カテゴリ</Label>
-                            <Input
-                              id="category"
-                              value={editedQuiz.category}
-                              onChange={(e) =>
-                                setEditedQuiz({
-                                  ...editedQuiz,
-                                  category: e.target.value,
-                                })
-                              }
-                              placeholder="カテゴリを入力"
-                            />
-                          </div>
-
-                          <div className="space-y-2">
-                            <Label htmlFor="question">問題文</Label>
-                            <Textarea
-                              id="question"
-                              value={editedQuiz.question}
-                              onChange={(e) =>
-                                setEditedQuiz({
-                                  ...editedQuiz,
-                                  question: e.target.value,
-                                })
-                              }
-                              rows={4}
-                            />
-                          </div>
-
-                          <div className="space-y-2">
-                            <Label>選択肢</Label>
-                            <div className="space-y-3">
-                              {editedQuiz.options.map((option, index) => (
-                                <div
-                                  key={index}
-                                  className="flex items-center gap-2"
-                                >
-                                  <Input
-                                    value={option}
-                                    onChange={(e) => {
-                                      const newOptions = [
-                                        ...editedQuiz.options,
-                                      ];
-                                      newOptions[index] = e.target.value;
-                                      setEditedQuiz({
-                                        ...editedQuiz,
-                                        options: newOptions,
-                                      });
-                                    }}
-                                    placeholder={`選択肢 ${String.fromCharCode(
-                                      65 + index
-                                    )}`}
-                                  />
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-
-                          <div className="space-y-2">
-                            <Label>正解の選択肢</Label>
-                            <RadioGroup
-                              value={editedQuiz.correctOptionIndex.toString()}
-                              onValueChange={(value) =>
-                                setEditedQuiz({
-                                  ...editedQuiz,
-                                  correctOptionIndex: Number.parseInt(value),
-                                })
-                              }
-                            >
-                              {editedQuiz.options.map((option, index) => (
-                                <div
-                                  key={index}
-                                  className="flex items-center space-x-2"
-                                >
-                                  <RadioGroupItem
-                                    value={index.toString()}
-                                    id={`option-${index}`}
-                                  />
-                                  <Label htmlFor={`option-${index}`}>
-                                    {String.fromCharCode(65 + index)}:{" "}
-                                    {option ||
-                                      `選択肢 ${String.fromCharCode(
-                                        65 + index
-                                      )}`}
-                                  </Label>
-                                </div>
-                              ))}
-                            </RadioGroup>
-                          </div>
-
-                          <div className="space-y-2">
-                            <Label htmlFor="explanation">解説</Label>
-                            <Textarea
-                              id="explanation"
-                              value={editedQuiz.explanation}
-                              onChange={(e) =>
-                                setEditedQuiz({
-                                  ...editedQuiz,
-                                  explanation: e.target.value,
-                                })
-                              }
-                              rows={3}
-                              placeholder="問題の解説を入力（任意）"
-                            />
-                          </div>
-                        </div>
-                      </CardContent>
-                      <CardFooter className="flex justify-between">
-                        <Button variant="outline" onClick={cancelEditMode}>
-                          <X className="mr-2 h-4 w-4" />
-                          キャンセル
-                        </Button>
-                        <Button onClick={saveEditedQuiz}>
-                          <Save className="mr-2 h-4 w-4" />
-                          変更を保存
-                        </Button>
-                      </CardFooter>
-                    </Card>
-                  ) : (
-                    <Card>
-                      <CardHeader>
-                        <CardTitle>
-                          生成されたクイズ ({generatedQuizzes.length}問)
-                        </CardTitle>
-                      </CardHeader>
-                      <CardContent>
-                        <div className="space-y-4">
-                          <p className="text-sm text-muted-foreground">
-                            保存したいクイズを選択してください。選択したクイズのみが保存されます。
-                            デフォルトではすべてのクイズが選択されています。
-                          </p>
-                          <div className="grid grid-cols-1 gap-4">
-                            {generatedQuizzes.map((quiz, index) => (
-                              <Card
-                                key={index}
-                                className={`border-2 ${
-                                  isQuizSelected(index)
-                                    ? "border-primary bg-primary/5"
-                                    : "border-muted"
-                                }`}
-                              >
-                                <CardHeader className="p-4 pb-2 flex flex-row items-start gap-2">
-                                  <div className="flex-1">
-                                    <div className="flex items-center justify-between">
-                                      <CardTitle className="text-base flex items-center gap-2">
-                                        <input
-                                          type="checkbox"
-                                          checked={isQuizSelected(index)}
-                                          onChange={() =>
-                                            toggleQuizSelection(index)
-                                          }
-                                          className="h-4 w-4 rounded border-gray-300 text-primary focus:ring-primary"
-                                        />
-                                        問題 {index + 1}
-                                      </CardTitle>
-                                      <div className="flex items-center gap-2">
-                                        <Badge variant="outline">
-                                          {quiz.fileName || "不明なファイル"}
-                                        </Badge>
-                                        <Button
-                                          variant="ghost"
-                                          size="sm"
-                                          onClick={() => startEditMode(index)}
-                                          className="h-8 w-8 p-0"
-                                        >
-                                          <Edit className="h-4 w-4" />
-                                          <span className="sr-only">編集</span>
-                                        </Button>
-                                      </div>
-                                    </div>
-                                  </div>
-                                </CardHeader>
-                                <CardContent className="p-4 pt-2">
-                                  <div className="space-y-3">
-                                    <p className="font-medium">
-                                      {quiz.question}
-                                    </p>
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                      {quiz.options.map((option, optIndex) => (
-                                        <div
-                                          key={optIndex}
-                                          className={`p-2 rounded border ${
-                                            optIndex === quiz.correctOptionIndex
-                                              ? "bg-green-100 dark:bg-green-900/30 border-green-300 dark:border-green-700"
-                                              : "bg-muted/50"
-                                          }`}
-                                        >
-                                          <div className="flex items-center">
-                                            <span className="font-bold mr-2 text-primary">
-                                              {String.fromCharCode(
-                                                65 + optIndex
-                                              )}
-                                              .
-                                            </span>
-                                            <span>{option}</span>
-                                            {optIndex ===
-                                              quiz.correctOptionIndex && (
-                                              <Check className="ml-auto h-4 w-4 text-green-600" />
-                                            )}
-                                          </div>
-                                        </div>
-                                      ))}
-                                    </div>
-                                    {quiz.explanation && (
-                                      <div className="mt-2 pt-2 border-t">
-                                        <p className="text-sm">
-                                          <span className="font-semibold">
-                                            解説:
-                                          </span>{" "}
-                                          {quiz.explanation}
-                                        </p>
-                                      </div>
-                                    )}
-                                  </div>
-                                </CardContent>
-                              </Card>
-                            ))}
-                          </div>
-                        </div>
-                      </CardContent>
-                      <CardFooter className="flex justify-between">
-                        <Button
-                          variant="outline"
-                          onClick={() => setActiveTab("options")}
-                        >
-                          <ArrowLeft className="mr-2 h-4 w-4" />
-                          オプションに戻る
-                        </Button>
-                        <div className="flex gap-2">
-                          <Button
-                            variant="outline"
-                            onClick={() => router.push("/quizzes")}
-                          >
-                            キャンセル
-                          </Button>
-                          <Button
-                            onClick={handleSaveQuizzes}
-                            disabled={isLoading || quizzesToSave.length === 0}
-                          >
-                            {isLoading ? (
-                              <>
-                                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                保存中...
-                              </>
-                            ) : (
-                              <>
-                                <Save className="mr-2 h-4 w-4" />
-                                選択したクイズを保存 ({quizzesToSave.length}問)
-                              </>
-                            )}
-                          </Button>
-                        </div>
-                      </CardFooter>
-                    </Card>
-                  )}
-                </>
+                <GeneratedQuizReview
+                  generatedQuizzes={generatedQuizzes}
+                  quizzesToSave={quizzesToSave}
+                  currentQuizIndex={currentQuizIndex}
+                  editMode={editMode}
+                  editingQuizIndex={editingQuizIndex}
+                  editedQuiz={editedQuiz}
+                  qualityWarning={qualityWarning}
+                  generationResult={null}
+                  requestedCount={generationOptions.count}
+                  regenerationAttemptCount={regenerationAttemptCount}
+                  maxRegenerationAttempts={2}
+                  onToggleQuizSelection={toggleQuizSelection}
+                  onStartEditMode={startEditMode}
+                  onCancelEditMode={cancelEditMode}
+                  onSaveEditedQuiz={saveEditedQuiz}
+                  onEditedQuizChange={setEditedQuiz}
+                  onCurrentQuizIndexChange={setCurrentQuizIndex}
+                  onSaveQuizzes={handleSaveQuizzes}
+                  onRegenerateMissing={handleRegenerateMissing}
+                  isSaving={isLoading}
+                  isRegeneratingMissing={isRegeneratingMissing}
+                />
               )}
             </TabsContent>
           </Tabs>

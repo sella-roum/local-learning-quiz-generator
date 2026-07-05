@@ -1,0 +1,83 @@
+import { test, expect } from "@playwright/test";
+import { clearAppIndexedDb, seedQuizzes, getQuizzes } from "./helpers/indexeddb";
+import { MOCK_MULTI_CATEGORY_QUIZZES } from "./helpers/test-data";
+
+test.describe("Category management flow", () => {
+  test("displays category list with counts", async ({ page }) => {
+    await clearAppIndexedDb(page);
+    await seedQuizzes(page, MOCK_MULTI_CATEGORY_QUIZZES);
+
+    await page.goto("/categories");
+    await page.waitForLoadState("networkidle");
+
+    await expect(page.getByText("カテゴリ一覧")).toBeVisible();
+    await expect(page.getByText("Science")).toBeVisible();
+    await expect(page.getByText("Math")).toBeVisible();
+    await expect(page.getByText("未分類")).toBeVisible();
+  });
+
+  test("renames a category", async ({ page }) => {
+    await clearAppIndexedDb(page);
+    await seedQuizzes(page, MOCK_MULTI_CATEGORY_QUIZZES);
+
+    await page.goto("/categories");
+    await page.waitForLoadState("networkidle");
+
+    // Select the rename source category
+    const renameSelects = page.getByRole("combobox");
+    await renameSelects.first().click();
+    await page.getByRole("option", { name: "Science" }).click();
+
+    // Enter new name
+    await page.getByPlaceholder("新しいカテゴリ名を入力").first().fill("Biology");
+
+    // Click rename button
+    await page.getByText("カテゴリ名を変更").click();
+
+    // Verify success message
+    await expect(page.getByText("カテゴリ名を変更しました")).toBeVisible();
+
+    // Verify quizzes page reflects change
+    await page.goto("/quizzes");
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText("Biology")).toBeVisible();
+  });
+
+  test("merges categories", async ({ page }) => {
+    await clearAppIndexedDb(page);
+    await seedQuizzes(page, MOCK_MULTI_CATEGORY_QUIZZES);
+
+    await page.goto("/categories");
+    await page.waitForLoadState("networkidle");
+
+    // Select merge source
+    const comboboxes = page.getByRole("combobox");
+    await comboboxes.nth(1).click();
+    await page.getByRole("option", { name: "Math" }).click();
+
+    // Select merge target
+    await comboboxes.nth(2).click();
+    await page.getByRole("option", { name: "Science" }).click();
+
+    // Click merge button
+    await page.getByText("カテゴリを統合").click();
+
+    await expect(page.getByText("カテゴリを統合しました")).toBeVisible();
+  });
+
+  test("organizes uncategorized quizzes", async ({ page }) => {
+    await clearAppIndexedDb(page);
+    await seedQuizzes(page, MOCK_MULTI_CATEGORY_QUIZZES);
+
+    await page.goto("/categories");
+    await page.waitForLoadState("networkidle");
+
+    // Fill new category name
+    const inputs = page.getByPlaceholder("新しいカテゴリ名を入力");
+    await inputs.last().fill("Organized");
+
+    await page.getByText("未分類を整理").click();
+
+    await expect(page.getByText("未分類クイズを整理しました")).toBeVisible();
+  });
+});

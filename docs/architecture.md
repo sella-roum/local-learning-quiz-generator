@@ -27,14 +27,18 @@ src/
 │   │   ├── create-multi/page.tsx # Multi-file quiz creation
 │   │   └── [id]/edit/page.tsx # Quiz editing
 │   ├── play/               # Quiz play pages
-│   │   ├── page.tsx        # Session setup
+│   │   ├── page.tsx        # Session setup (with weakness review card)
 │   │   ├── session/page.tsx # Active quiz session
 │   │   └── history/page.tsx # Play history
-│   ├── results/page.tsx    # Session results
+│   ├── results/page.tsx    # Session results (with retry incorrect button)
+│   ├── categories/page.tsx # Category management page
 │   ├── layout.tsx          # Root layout
 │   └── page.tsx            # Home page
 ├── components/             # Reusable UI components
 │   ├── ui/                 # shadcn/ui base components
+│   ├── quiz-generation/    # Shared quiz generation components (TASK-403)
+│   │   ├── category-selector.tsx  # Reusable category selector
+│   │   └── generated-quiz-review.tsx # Reusable review UI
 │   └── ...                 # Application-specific components
 ├── lib/                    # Core utilities and business logic
 │   ├── db.ts               # Dexie database class and types
@@ -52,6 +56,9 @@ src/
 │   │   ├── app-access-token.ts # APP_ACCESS_TOKEN verification
 │   │   ├── url-fetch.ts        # URL validation and Jina Reader URL construction
 │   │   └── ...                 # Other server utilities
+│   ├── review-session.ts   # Weakness review logic (TASK-401)
+│   ├── category-management.ts  # Category rename, merge, organize (TASK-402)
+│   ├── quiz-dedupe.ts      # Quiz deduplication for regenerate missing (TASK-404)
 │   └── ...                 # Other helpers
 ```
 
@@ -97,6 +104,42 @@ Session completed → endedAt set
 Results page shows summary with per-question feedback
        ↓
 History page aggregates past sessions for stats
+```
+
+### Weakness Review Flow
+
+Uses existing `sessions`, `results`, and `quizzes` stores — no additional DB stores.
+
+```text
+/play page loads
+       ↓
+getRecentIncorrectQuizIds() (review-session.ts)
+       ↓
+selectRecentCompletedSessions() → last 3 completed sessions
+       ↓
+extractIncorrectQuizIdsFromResults() → incorrect quizIds
+       ↓
+Filter against existing quizzes (deleted quizzes excluded)
+       ↓
+Display: "弱点復習" card with count or "no incorrect quizzes" message
+       ↓
+User clicks "弱点復習を開始"
+       ↓
+createReviewSessionFromQuizIds() → new Session with category="弱点復習"
+       ↓
+Redirect to /play/session
+```
+
+### Category Management
+
+No dedicated store — operates on `Quiz.category` field directly.
+
+```text
+/categories page
+  ├── buildCategorySummaries() — aggregates quizzes by category
+  ├── renameCategory() — updates Quiz.category for matching quizzes
+  ├── mergeCategories() — moves quizzes from source to target category
+  └── assignUncategorizedQuizzes() — assigns empty-category quizzes to a target
 ```
 
 ## API Routes

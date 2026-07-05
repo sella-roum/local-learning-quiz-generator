@@ -47,6 +47,16 @@ The CI workflow runs on every push and pull request:
 
 E2E tests with Playwright run as a separate job (not part of the main `check` command).
 
+### E2E Test Coverage
+
+The following E2E test files have been added for new features:
+
+- `tests/e2e/review-mode-flow.spec.ts` — Weakness review mode display and interaction
+- `tests/e2e/category-management-flow.spec.ts` — Category list, rename, merge, organize
+- `tests/e2e/regenerate-missing-flow.spec.ts` — Quiz shortage warning and regenerate button
+
+All E2E tests use `page.route()` to mock API responses and do not call the real Gemini API.
+
 ### Pre-merge Checklist
 
 - [ ] `npm ci` passes

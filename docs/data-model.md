@@ -50,6 +50,15 @@ Stores generated 4-choice quizzes.
 | `generationSource` | `string?` (v3) | Source: `"single-file"`, `"multi-file"`, `"import"`, or `"manual"` |
 | `fallbackUsed` | `boolean?` (v3) | Whether a fallback model was used |
 
+### Important Notes on Recent Additions (PR 5 — UX & Learning Experience)
+
+**DB schema is not modified in PR 5.** All new features leverage existing stores:
+
+- **Category management** operates by updating `Quiz.category` in bulk. There is no dedicated category store. Categories are derived from `Quiz.category` values.
+- **Weakness review** derives data from existing `Session`, `Result`, and `Quiz` records. Review sessions are identifiable by `Session.category === "弱点復習"`.
+- **Dexie DB version is not incremented.** No new stores, indexes, or fields are added.
+- **Regenerate missing** logic uses client-side deduplication (`quiz-dedupe.ts`) and re-calls the same `/api/generate-quiz` endpoint — no schema changes.
+
 ### `results`
 
 Stores individual answer results for quiz sessions.

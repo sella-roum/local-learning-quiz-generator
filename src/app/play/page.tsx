@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { MainLayout } from "@/components/main-layout";
 import { shuffleArray } from "@/lib/random";
@@ -36,6 +36,7 @@ import {
   Trash2,
   History,
   BookOpen,
+  Target,
 } from "lucide-react";
 import Link from "next/link";
 import { motion } from "framer-motion";
@@ -47,6 +48,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  getRecentIncorrectQuizIds,
+  createReviewSessionFromQuizIds,
+} from "@/lib/review-session";
 
 export default function PlayPage() {
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +62,8 @@ export default function PlayPage() {
     useState(false);
   const router = useRouter();
   const [isStartingQuiz, setIsStartingQuiz] = useState(false);
+  const [reviewQuizIds, setReviewQuizIds] = useState<number[] | null>(null);
+  const [isLoadingReview, setIsLoadingReview] = useState(false);
 
   // クイズの一覧を取得
   const quizzes = useLiveQuery(() => db.quizzes.toArray());
@@ -126,6 +133,43 @@ export default function PlayPage() {
       accuracy,
     };
   });
+
+  // 弱点復習対象を読み込む
+  useEffect(() => {
+    const loadReviewQuizIds = async () => {
+      setIsLoadingReview(true);
+      try {
+        const ids = await getRecentIncorrectQuizIds();
+        setReviewQuizIds(ids);
+      } catch {
+        setReviewQuizIds([]);
+      } finally {
+        setIsLoadingReview(false);
+      }
+    };
+    loadReviewQuizIds();
+  }, []);
+
+  // 弱点復習を開始する関数
+  const handleStartReview = async () => {
+    if (isStartingQuiz) return;
+    setIsStartingQuiz(true);
+    setError(null);
+    try {
+      const sessionId = await createReviewSessionFromQuizIds({
+        quizIds: reviewQuizIds ?? [],
+        shuffle: true,
+      });
+      router.push(
+        `/play/session?sessionId=${sessionId}&timeLimit=${timeLimit}`
+      );
+    } catch (error) {
+      console.error("弱点復習の開始中にエラーが発生しました:", error);
+      setError("弱点復習の開始中にエラーが発生しました");
+    } finally {
+      setIsStartingQuiz(false);
+    }
+  };
 
   // クイズを開始する関数
   const handleStartQuiz = async () => {
@@ -331,6 +375,61 @@ export default function PlayPage() {
                     クイズを開始
                   </>
                 )}
+              </Button>
+            </CardFooter>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                弱点復習
+                <Badge variant="secondary" className="text-xs">弱点復習</Badge>
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-4">
+                <div className="text-center py-4">
+                  <Target className="h-12 w-12 mx-auto text-primary opacity-80 mb-4" />
+                  <h3 className="text-lg font-medium mb-2">
+                    間違えた問題を復習
+                  </h3>
+                  <p className="text-sm text-muted-foreground mb-4">
+                    直近3回の完了セッションで間違えた問題だけを復習します。
+                  </p>
+                  {isLoadingReview ? (
+                    <p className="text-sm text-muted-foreground">
+                      復習対象を読み込み中...
+                    </p>
+                  ) : reviewQuizIds && reviewQuizIds.length > 0 ? (
+                    <div className="space-y-2">
+                      <p className="text-sm font-medium">
+                        復習対象問題数: {reviewQuizIds.length}問
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        対象範囲: 直近3回の完了セッション
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      直近3回の完了セッションに不正解問題はありません
+                    </p>
+                  )}
+                </div>
+              </div>
+            </CardContent>
+            <CardFooter>
+              <Button
+                onClick={handleStartReview}
+                disabled={
+                  !reviewQuizIds ||
+                  reviewQuizIds.length === 0 ||
+                  isStartingQuiz
+                }
+                className="w-full"
+              >
+                {reviewQuizIds && reviewQuizIds.length > 0
+                  ? "弱点復習を開始"
+                  : "復習対象がありません"}
               </Button>
             </CardFooter>
           </Card>

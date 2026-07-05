@@ -18,6 +18,9 @@ A web application that automatically creates 4-choice quizzes from local text, i
 - **Quiz management**: View, search, filter, edit, and delete quizzes
 - **Quiz play**: Timed quiz sessions with category selection
 - **Learning history**: Session history with stats and per-question results
+- **Weakness review**: Review only incorrectly answered questions from recent completed sessions
+- **Category management**: Rename, merge, and organize uncategorized quizzes
+- **Regenerate missing quizzes**: Regenerate only the shortfall when AI returns fewer valid items than requested
 - **Import/Export**: Quiz data in JSON format
 - **PWA / Offline**: Disabled (see [PWA / Offline support](#pwa--offline-support))
 - **Theme switching**: Light and dark mode
