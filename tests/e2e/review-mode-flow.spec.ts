@@ -33,6 +33,10 @@ test.describe("Review mode flow", () => {
     await expect(page.getByText("弱点復習")).toBeVisible();
     await expect(page.getByText("復習対象問題数")).toBeVisible();
     await expect(page.getByText("弱点復習を開始")).toBeVisible();
+
+    // Click review button and verify navigation
+    await page.getByRole("button", { name: "弱点復習を開始" }).click();
+    await expect(page).toHaveURL(/\/play\/session\?sessionId=/);
   });
 
   test("shows disabled button when no incorrect quizzes exist", async ({ page }) => {
@@ -45,7 +49,10 @@ test.describe("Review mode flow", () => {
     await page.waitForLoadState("networkidle");
 
     await expect(page.getByText("直近3回の完了セッションに不正解問題はありません")).toBeVisible();
-    await expect(page.getByText("復習対象がありません")).toBeVisible();
+
+    const disabledButton = page.getByRole("button", { name: "復習対象がありません" });
+    await expect(disabledButton).toBeVisible();
+    await expect(disabledButton).toBeDisabled();
   });
 
   test("starts review session from results page retry incorrect button", async ({ page }) => {
@@ -57,7 +64,10 @@ test.describe("Review mode flow", () => {
     await page.goto("/results?sessionId=completed-session-1");
     await page.waitForLoadState("networkidle");
 
-    await expect(page.getByText("間違えた問題だけ再挑戦")).toBeVisible();
+    const retryButton = page.getByRole("button", { name: "間違えた問題だけ再挑戦" });
+    await expect(retryButton).toBeVisible();
+    await retryButton.click();
+    await expect(page).toHaveURL(/\/play\/session\?sessionId=/);
   });
 
   test("hides retry incorrect button when all correct", async ({ page }) => {

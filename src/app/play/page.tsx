@@ -420,6 +420,7 @@ export default function PlayPage() {
               <Button
                 onClick={handleStartReview}
                 disabled={
+                  isLoadingReview ||
                   !reviewQuizIds ||
                   reviewQuizIds.length === 0 ||
                   isStartingQuiz
@@ -431,6 +432,8 @@ export default function PlayPage() {
                     <div className="animate-spin mr-2 h-4 w-4 border-2 border-b-transparent border-white rounded-full"></div>
                     準備中...
                   </div>
+                ) : isLoadingReview ? (
+                  "復習対象を確認中..."
                 ) : reviewQuizIds && reviewQuizIds.length > 0 ? (
                   "弱点復習を開始"
                 ) : (

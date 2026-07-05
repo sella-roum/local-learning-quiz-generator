@@ -212,6 +212,59 @@ export const MOCK_ALL_CORRECT_RESULTS_SESSION_4 = [
   { quizId: 3, selectedOptionIndex: 0, isCorrect: true, answeredAt: new Date("2025-12-31T00:01:30Z"), sessionId: "completed-session-4" },
 ];
 
+export const MOCK_GENERATE_MISSING_QUIZ_RESPONSE = {
+  data: {
+    quizzes: [
+      {
+        id: "mock-quiz-2",
+        question: "TypeScriptの型安全性の利点は何ですか？",
+        options: ["コンパイル時エラー検出", "実行速度向上", "メモリ節約", "ネットワーク最適化"],
+        correctOptionIndex: 0,
+        explanation: "TypeScriptはコンパイル時に型エラーを検出できます。",
+        category: "E2E",
+        difficulty: "medium",
+        keyword: "TypeScript",
+      },
+      {
+        id: "mock-quiz-3",
+        question: "Next.jsの特徴はどれですか？",
+        options: ["SSR対応", "画像編集", "データベース", "メール送信"],
+        correctOptionIndex: 0,
+        explanation: "Next.jsはSSR(サーバーサイドレンダリング)に対応しています。",
+        category: "E2E",
+        difficulty: "medium",
+        keyword: "Next.js",
+      },
+      {
+        id: "mock-quiz-4",
+        question: "Reactの仮想DOMの利点は？",
+        options: ["効率的なレンダリング", "直接DOM操作", "CSS設計", "ルーティング"],
+        correctOptionIndex: 0,
+        explanation: "仮想DOMは変更差分のみを実DOMに適用して効率よくレンダリングします。",
+        category: "E2E",
+        difficulty: "medium",
+        keyword: "React",
+      },
+      {
+        id: "mock-quiz-5",
+        question: "Dexie.jsは何のためのライブラリですか？",
+        options: ["IndexedDB操作", "グラフ描画", "HTTP通信", "状態管理"],
+        correctOptionIndex: 0,
+        explanation: "Dexie.jsはIndexedDBを簡単に操作するためのラッパーライブラリです。",
+        category: "E2E",
+        difficulty: "medium",
+        keyword: "Dexie",
+      },
+    ],
+  },
+  meta: {
+    modelId: "e2e-mock-model",
+    fallbackUsed: false,
+    rejectedCount: 0,
+    elapsedMs: 1,
+  },
+};
+
 export const MOCK_SHORT_GENERATE_QUIZ_RESPONSE = {
   data: {
     quizzes: [

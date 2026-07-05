@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterAll } from "vitest";
 import {
   normalizeCategoryName,
   validateCategoryName,
@@ -12,7 +12,6 @@ import { db, type Quiz } from "@/lib/db";
 
 function makeQuiz(overrides: Partial<Quiz> = {}): Quiz {
   return {
-    id: 1,
     category: "一般",
     question: "Q?",
     options: ["A", "B", "C", "D"],
@@ -20,7 +19,7 @@ function makeQuiz(overrides: Partial<Quiz> = {}): Quiz {
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
-  };
+  } as Quiz;
 }
 
 describe("normalizeCategoryName", () => {
@@ -129,13 +128,14 @@ describe("buildCategorySummaries", () => {
   });
 });
 
-describe.skip("renameCategory (needs fake-indexeddb)", () => {
-  const testQuiz1 = makeQuiz({ id: 1, category: "Science" });
-  const testQuiz2 = makeQuiz({ id: 2, category: "Science" });
-  const testQuiz3 = makeQuiz({ id: 3, category: "Math" });
-
-  beforeAll(async () => {
-    await db.quizzes.bulkAdd([testQuiz1, testQuiz2, testQuiz3]);
+describe("renameCategory", () => {
+  beforeEach(async () => {
+    await db.quizzes.clear();
+    await db.quizzes.bulkAdd([
+      makeQuiz({ category: "Science" }),
+      makeQuiz({ category: "Science" }),
+      makeQuiz({ category: "Math" }),
+    ]);
   });
 
   afterAll(async () => {
@@ -146,8 +146,15 @@ describe.skip("renameCategory (needs fake-indexeddb)", () => {
     const count = await renameCategory("Science", "Biology");
     expect(count).toBe(2);
 
-    const renamed = await db.quizzes.where("category").equals("Biology").toArray();
-    expect(renamed).toHaveLength(2);
+    const biology = await db.quizzes.where("category").equals("Biology").toArray();
+    expect(biology).toHaveLength(2);
+  });
+
+  it("does not update non-target categories", async () => {
+    await renameCategory("Science", "Biology");
+
+    const math = await db.quizzes.where("category").equals("Math").toArray();
+    expect(math).toHaveLength(1);
   });
 
   it("returns 0 when old name does not exist", async () => {
@@ -155,18 +162,30 @@ describe.skip("renameCategory (needs fake-indexeddb)", () => {
     expect(count).toBe(0);
   });
 
+  it("returns 0 when oldName equals newName", async () => {
+    const count = await renameCategory("Science", "Science");
+    expect(count).toBe(0);
+  });
+
   it("throws for invalid new name", async () => {
     await expect(renameCategory("Math", "")).rejects.toThrow();
   });
+
+  it("returns 0 when no quizzes exist", async () => {
+    await db.quizzes.clear();
+    const count = await renameCategory("Science", "Biology");
+    expect(count).toBe(0);
+  });
 });
 
-describe.skip("mergeCategories (needs fake-indexeddb)", () => {
+describe("mergeCategories", () => {
   beforeEach(async () => {
     await db.quizzes.clear();
     await db.quizzes.bulkAdd([
-      makeQuiz({ id: 10, category: "Physics" }),
-      makeQuiz({ id: 11, category: "Physics" }),
-      makeQuiz({ id: 12, category: "Chemistry" }),
+      makeQuiz({ category: "Physics" }),
+      makeQuiz({ category: "Physics" }),
+      makeQuiz({ category: "Chemistry" }),
+      makeQuiz({ category: "Biology" }),
     ]);
   });
 
@@ -185,6 +204,25 @@ describe.skip("mergeCategories (needs fake-indexeddb)", () => {
     expect(chemQuizzes).toHaveLength(3);
   });
 
+  it("does not decrease total quiz count after merge", async () => {
+    const before = await db.quizzes.count();
+    await mergeCategories("Physics", "Chemistry");
+    const after = await db.quizzes.count();
+    expect(after).toBe(before);
+  });
+
+  it("does not update non-source categories", async () => {
+    await mergeCategories("Physics", "Chemistry");
+
+    const biology = await db.quizzes.where("category").equals("Biology").toArray();
+    expect(biology).toHaveLength(1);
+  });
+
+  it("returns count of moved quizzes", async () => {
+    const count = await mergeCategories("Physics", "Chemistry");
+    expect(count).toBe(2);
+  });
+
   it("throws when source equals target", async () => {
     await expect(mergeCategories("Physics", "Physics")).rejects.toThrow("同じです");
   });
@@ -193,15 +231,21 @@ describe.skip("mergeCategories (needs fake-indexeddb)", () => {
     const count = await mergeCategories("NonExistent", "Chemistry");
     expect(count).toBe(0);
   });
+
+  it("returns 0 when no quizzes exist at all", async () => {
+    await db.quizzes.clear();
+    const count = await mergeCategories("NonExistent", "Chemistry");
+    expect(count).toBe(0);
+  });
 });
 
-describe.skip("assignUncategorizedQuizzes (needs fake-indexeddb)", () => {
+describe("assignUncategorizedQuizzes", () => {
   beforeEach(async () => {
     await db.quizzes.clear();
     await db.quizzes.bulkAdd([
-      makeQuiz({ id: 20, category: "" }),
-      makeQuiz({ id: 21, category: "  " }),
-      makeQuiz({ id: 22, category: "Known" }),
+      makeQuiz({ category: "" }),
+      makeQuiz({ category: "  " }),
+      makeQuiz({ category: "Known" }),
     ]);
   });
 
@@ -209,7 +253,7 @@ describe.skip("assignUncategorizedQuizzes (needs fake-indexeddb)", () => {
     await db.quizzes.clear();
   });
 
-  it("assigns empty/whitespace categories to target", async () => {
+  it("assigns empty string category to target", async () => {
     const count = await assignUncategorizedQuizzes("Organized");
     expect(count).toBe(2);
 
@@ -220,10 +264,22 @@ describe.skip("assignUncategorizedQuizzes (needs fake-indexeddb)", () => {
   it("returns 0 when no uncategorized quizzes exist", async () => {
     await db.quizzes.clear();
     await db.quizzes.bulkAdd([
-      makeQuiz({ id: 30, category: "Known" }),
+      makeQuiz({ category: "Known" }),
     ]);
     const count = await assignUncategorizedQuizzes("Target");
     expect(count).toBe(0);
+  });
+
+  it("does not update already-categorized quizzes", async () => {
+    await assignUncategorizedQuizzes("Organized");
+
+    const known = await db.quizzes.where("category").equals("Known").toArray();
+    expect(known).toHaveLength(1);
+  });
+
+  it("returns count of assigned quizzes", async () => {
+    const count = await assignUncategorizedQuizzes("Organized");
+    expect(count).toBe(2);
   });
 
   it("throws for invalid target name", async () => {

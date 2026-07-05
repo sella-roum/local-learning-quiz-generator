@@ -46,6 +46,7 @@ import {
   mergeUniqueGeneratedQuizzes,
 } from "@/lib/quiz-dedupe";
 import { MAX_REGENERATION_ATTEMPTS } from "@/lib/quiz-regeneration";
+import { normalizeCategoryName } from "@/lib/category-management";
 
 export default function CreateQuizPage() {
   const router = useRouter();
@@ -161,10 +162,11 @@ export default function CreateQuizPage() {
         throw new Error("サポートされていないファイル形式です");
       }
 
-      const effectiveCategory =
+      const rawCategory =
         generationOptions.category === "__new__"
-          ? newCategory.trim() || "一般"
-          : generationOptions.category || "一般";
+          ? newCategory
+          : generationOptions.category;
+      const effectiveCategory = normalizeCategoryName(rawCategory || "") || "一般";
 
       const genResult = await generateQuizzes(
         fileObject,
@@ -265,10 +267,11 @@ export default function CreateQuizPage() {
     try {
       setIsLoading(true);
 
-      const effectiveCategory =
+      const rawCategory =
         generationOptions.category === "__new__"
-          ? newCategory.trim() || "一般"
-          : generationOptions.category || "一般";
+          ? newCategory
+          : generationOptions.category;
+      const effectiveCategory = normalizeCategoryName(rawCategory || "") || "一般";
 
       // 保存前に1件ずつ正規化（fileId/fileNameを維持するため）
       const normalizedQuizzes: GenerateQuiz[] = [];
@@ -368,10 +371,11 @@ export default function CreateQuizPage() {
         fileContent = await file.blob.arrayBuffer();
       }
 
-      const effectiveCategory =
+      const rawCategory =
         generationOptions.category === "__new__"
-          ? newCategory.trim() || "一般"
-          : generationOptions.category || "一般";
+          ? newCategory
+          : generationOptions.category;
+      const effectiveCategory = normalizeCategoryName(rawCategory || "") || "一般";
 
       const genResult = await generateQuizzes(
         fileObject,
@@ -422,7 +426,7 @@ export default function CreateQuizPage() {
       setLastShortageCount(newShortage);
 
       if (newShortage > 0) {
-        if (regenerationAttemptCount + 1 >= 2) {
+        if (regenerationAttemptCount + 1 >= MAX_REGENERATION_ATTEMPTS) {
           setError(
               `追加生成は${MAX_REGENERATION_ATTEMPTS}回まで実行しました。保存可能な${merged.length}問で続行できます。`
           );

@@ -48,6 +48,7 @@ import { GeneratedQuizReview } from "@/components/quiz-generation/generated-quiz
 import { useQuizSaveQualityCheck } from "@/hooks/use-quiz-save-quality-check";
 import { mergeUniqueGeneratedQuizzes } from "@/lib/quiz-dedupe";
 import { MAX_REGENERATION_ATTEMPTS } from "@/lib/quiz-regeneration";
+import { normalizeCategoryName } from "@/lib/category-management";
 
 export default function CreateMultiQuizPage() {
   const router = useRouter();
@@ -156,10 +157,11 @@ export default function CreateMultiQuizPage() {
         files.length
       );
 
-      const effectiveCategory =
+      const rawCategory =
         generationOptions.category === "__new__"
-          ? newCategory.trim() || "一般"
-          : generationOptions.category || "一般";
+          ? newCategory
+          : generationOptions.category;
+      const effectiveCategory = normalizeCategoryName(rawCategory || "") || "一般";
 
       // 各ファイルからクイズを生成
       for (let fileIndex = 0; fileIndex < files.length; fileIndex++) {
@@ -303,10 +305,11 @@ export default function CreateMultiQuizPage() {
     try {
       setIsLoading(true);
 
-      const effectiveCategory =
+      const rawCategory =
         generationOptions.category === "__new__"
-          ? newCategory.trim() || "一般"
-          : generationOptions.category || "一般";
+          ? newCategory
+          : generationOptions.category;
+      const effectiveCategory = normalizeCategoryName(rawCategory || "") || "一般";
 
       // 保存前に1件ずつ正規化（fileId/fileNameを維持するため）
       const normalizedQuizzes: GenerateQuiz[] = [];
@@ -398,10 +401,11 @@ export default function CreateMultiQuizPage() {
 
     try {
       const quizCountsByFile = distributeQuizCount(shortage, files.length);
-      const effectiveCategory =
+      const rawCategory =
         generationOptions.category === "__new__"
-          ? newCategory.trim() || "一般"
-          : generationOptions.category || "一般";
+          ? newCategory
+          : generationOptions.category;
+      const effectiveCategory = normalizeCategoryName(rawCategory || "") || "一般";
 
       let newQuizzes: GenerateQuiz[] = [];
 
@@ -475,7 +479,7 @@ export default function CreateMultiQuizPage() {
       setLastShortageCount(newShortage);
 
       if (newShortage > 0) {
-        if (regenerationAttemptCount + 1 >= 2) {
+        if (regenerationAttemptCount + 1 >= MAX_REGENERATION_ATTEMPTS) {
           setError(
               `追加生成は${MAX_REGENERATION_ATTEMPTS}回まで実行しました。保存可能な${merged.length}問で続行できます。`
           );

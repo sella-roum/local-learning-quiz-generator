@@ -76,16 +76,15 @@ export async function renameCategory(oldName: string, newName: string): Promise<
     throw new Error(validation.message);
   }
 
-  const quizzes = await db.quizzes.where("category").equals(normalizedOld).toArray();
-  if (quizzes.length === 0) return 0;
-
   const now = new Date();
-  await db.quizzes.where("category").equals(normalizedOld).modify({
-    category: normalizedNew,
-    updatedAt: now,
-  });
+  const count = await db.quizzes
+    .filter((quiz) => normalizeCategoryName(quiz.category || "") === normalizedOld)
+    .modify({
+      category: normalizedNew,
+      updatedAt: now,
+    });
 
-  return quizzes.length;
+  return count;
 }
 
 export async function mergeCategories(sourceName: string, targetName: string): Promise<number> {
@@ -101,16 +100,15 @@ export async function mergeCategories(sourceName: string, targetName: string): P
     throw new Error(validation.message);
   }
 
-  const sourceQuizzes = await db.quizzes.where("category").equals(normalizedSource).toArray();
-  if (sourceQuizzes.length === 0) return 0;
-
   const now = new Date();
-  await db.quizzes.where("category").equals(normalizedSource).modify({
-    category: normalizedTarget,
-    updatedAt: now,
-  });
+  const count = await db.quizzes
+    .filter((quiz) => normalizeCategoryName(quiz.category || "") === normalizedSource)
+    .modify({
+      category: normalizedTarget,
+      updatedAt: now,
+    });
 
-  return sourceQuizzes.length;
+  return count;
 }
 
 export async function assignUncategorizedQuizzes(targetName: string): Promise<number> {
@@ -123,7 +121,7 @@ export async function assignUncategorizedQuizzes(targetName: string): Promise<nu
 
   const now = new Date();
   const count = await db.quizzes
-    .filter((q) => !q.category || q.category.trim() === "")
+    .filter((q) => normalizeCategoryName(q.category || "") === "")
     .modify({
       category: normalizedTarget,
       updatedAt: now,
