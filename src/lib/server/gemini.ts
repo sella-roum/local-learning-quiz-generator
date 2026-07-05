@@ -337,7 +337,20 @@ export function toGeminiErrorResponse(error: unknown): {
   status: number;
 } {
   if (error instanceof GeminiApiError) {
-    const retryable = error.status === 429 || error.status === 502 || error.status >= 500;
+    const nonRetryableCodes = new Set([
+      "GEMINI_API_KEY_MISSING",
+      "AI_PERMISSION_DENIED",
+      "AI_AUTHENTICATION_ERROR",
+      "CONFIGURATION_REQUIRED",
+      "UNAUTHORIZED",
+      "VALIDATION_ERROR",
+      "AI_PAYLOAD_TOO_LARGE",
+      "BLOCKED",
+    ]);
+
+    const retryable =
+      !nonRetryableCodes.has(error.code ?? "") &&
+      (error.status === 429 || error.status >= 500);
     return {
       body: {
         error: {

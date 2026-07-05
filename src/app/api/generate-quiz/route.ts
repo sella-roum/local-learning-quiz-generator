@@ -222,8 +222,8 @@ export async function POST(request: NextRequest) {
 
     if (generatedQuizzes.length === 0) {
       return jsonWithCors(
-        { error: { message: "AIからの応答形式が不正です (有効データなし)。", code: "AI_PROVIDER_ERROR", status: 500 } },
-        { status: 500 },
+        { error: { message: "AIからの応答形式が不正です (有効データなし)。", code: "AI_PROVIDER_ERROR", status: 502 } },
+        { status: 502 },
         [...corsMethods]
       );
     }
