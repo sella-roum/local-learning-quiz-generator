@@ -23,7 +23,11 @@ vi.mock("@google/genai", () => {
   };
 });
 
-import { generateGeminiJson, GeminiApiError } from "@/lib/server/gemini";
+import {
+  generateGeminiJson,
+  GeminiApiError,
+  toGeminiErrorResponse,
+} from "@/lib/server/gemini";
 
 // Env keys used by gemini config
 const KEYS = [
@@ -378,7 +382,7 @@ describe("generateGeminiJson", () => {
   });
 
   describe("API key validation", () => {
-    it("throws GeminiApiError with status 500 when API key is missing", async () => {
+    it("throws GeminiApiError with status 503 when API key is missing", async () => {
       setEnv("GEMINI_API_KEY", "");
 
       await expect(
@@ -388,7 +392,7 @@ describe("generateGeminiJson", () => {
       await expect(
         generateGeminiJson(defaultRequest)
       ).rejects.toMatchObject({
-        status: 500,
+        status: 503,
         code: "GEMINI_API_KEY_MISSING",
       });
     });
@@ -399,7 +403,7 @@ describe("generateGeminiJson", () => {
       await expect(
         generateGeminiJson(defaultRequest)
       ).rejects.toMatchObject({
-        status: 500,
+        status: 503,
         code: "GEMINI_API_KEY_MISSING",
       });
     });
@@ -527,5 +531,101 @@ describe("generateGeminiJson", () => {
       expect(callArgs.model).toBe("gemini-2.5-flash");
       expect(callArgs.config.thinkingConfig).toBeUndefined();
     });
+  });
+});
+
+describe("toGeminiErrorResponse", () => {
+  it("marks GEMINI_API_KEY_MISSING as non-retryable", () => {
+    const { body, status } = toGeminiErrorResponse(
+      new GeminiApiError(
+        "Gemini APIキーが設定されていません。",
+        500,
+        "GEMINI_API_KEY_MISSING"
+      )
+    );
+
+    expect(status).toBe(500);
+    expect(body.error.code).toBe("GEMINI_API_KEY_MISSING");
+    expect(body.error.retryable).toBe(false);
+  });
+
+  it("marks AI_PERMISSION_DENIED as non-retryable", () => {
+    const { body } = toGeminiErrorResponse(
+      new GeminiApiError(
+        "Gemini APIの権限がありません。",
+        503,
+        "AI_PERMISSION_DENIED"
+      )
+    );
+
+    expect(body.error.retryable).toBe(false);
+  });
+
+  it("marks AI_AUTHENTICATION_ERROR as non-retryable", () => {
+    const { body } = toGeminiErrorResponse(
+      new GeminiApiError(
+        "Gemini APIの認証に失敗しました。",
+        401,
+        "AI_AUTHENTICATION_ERROR"
+      )
+    );
+
+    expect(body.error.retryable).toBe(false);
+  });
+
+  it("marks AI_PAYLOAD_TOO_LARGE as non-retryable", () => {
+    const { body } = toGeminiErrorResponse(
+      new GeminiApiError(
+        "ペイロードが大きすぎます。",
+        413,
+        "AI_PAYLOAD_TOO_LARGE"
+      )
+    );
+
+    expect(body.error.retryable).toBe(false);
+  });
+
+  it("marks AI_RATE_LIMITED as retryable", () => {
+    const { body } = toGeminiErrorResponse(
+      new GeminiApiError(
+        "Gemini APIのレート制限またはquotaに達しました。",
+        429,
+        "AI_RATE_LIMITED"
+      )
+    );
+
+    expect(body.error.retryable).toBe(true);
+  });
+
+  it("marks AI_PROVIDER_ERROR as retryable", () => {
+    const { body } = toGeminiErrorResponse(
+      new GeminiApiError(
+        "AIモデルとの通信に失敗しました。",
+        502,
+        "AI_PROVIDER_ERROR"
+      )
+    );
+
+    expect(body.error.retryable).toBe(true);
+  });
+
+  it("marks INTERNAL_ERROR as retryable", () => {
+    const { body } = toGeminiErrorResponse(
+      new GeminiApiError(
+        "Internal server error",
+        500,
+        "INTERNAL_ERROR"
+      )
+    );
+
+    expect(body.error.retryable).toBe(true);
+  });
+
+  it("marks non-GeminiApiError as retryable", () => {
+    const { body } = toGeminiErrorResponse(new Error("Network error"));
+
+    expect(body.error.retryable).toBe(true);
+    expect(body.error.code).toBe("AI_PROVIDER_ERROR");
+    expect(body.error.status).toBe(502);
   });
 });

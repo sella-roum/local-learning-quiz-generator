@@ -33,14 +33,16 @@ A web application that automatically creates 4-choice quizzes from local text, i
 
 ## How It Works
 
-1. **Upload files** or **fetch URL content** → stored in browser IndexedDB
-2. **AI extracts** keywords, summary, and structure (Gemini API)
+1. **Upload files** or **fetch URL content** → file content saved to IndexedDB immediately
+2. **AI extracts** keywords, summary, and structure (Gemini API) — status tracked as `pending` → `success` or `failed`
 3. **You configure** quiz options (count, difficulty, category, prompt)
 4. **AI generates** 4-choice quizzes (Gemini API)
 5. **You review and edit** quizzes before saving
-6. **Quiz data is saved** to IndexedDB
+6. **Quiz data is saved** to IndexedDB with generation metadata
 7. **You play quizzes** in timed sessions
 8. **Results are tracked** with per-question feedback
+
+If AI analysis fails, the file remains saved and can be reanalyzed later. Quiz generation from files with failed/interrupted analysis shows a warning but is not prohibited.
 
 ## External Services
 
@@ -48,6 +50,35 @@ A web application that automatically creates 4-choice quizzes from local text, i
 |---|---|---|
 | Google Gemini API | Keyword extraction, summary, quiz generation | File contents, extracted metadata |
 | Jina Reader (`r.jina.ai`) | URL content fetching (via `/api/fetch-url`) | URL, page content |
+
+### AI Analysis Status
+
+When files are uploaded or URL content is fetched, the file content is first saved to IndexedDB, then AI analysis begins. The analysis status is tracked in the database:
+
+| Status | Description |
+|---|---|
+| `pending` | Analysis in progress (or interrupted) |
+| `success` | Analysis completed successfully |
+| `failed` | Analysis failed |
+| (unset) | Legacy data (pre-v3) — keywords/summary/structure may still be present |
+
+- If AI analysis fails, the file itself is still saved. Users can reanalyze later.
+- Interrupted analysis is detected when `analysisStatus === "pending"` and `analysisStartedAt` is more than 10 minutes in the past.
+- `analysisModel` and `analysisPromptVersion` are saved for traceability.
+- Full prompt text, Gemini request/response payloads, and AI response text are **not** saved.
+
+### Quiz Generation Metadata
+
+Generated quizzes include optional metadata fields:
+- `sourceFileName` — Source file name
+- `generationModel` — Gemini model used for generation
+- `generationPromptVersion` — Prompt version (not the full prompt text)
+- `generationOptions` — Options used (difficulty, requested count)
+- `generatedAt` — Generation timestamp (stored as Date, exported as ISO string)
+- `generationSource` — How the quiz was generated (`single-file`, `multi-file`, `import`, or `manual`)
+- `fallbackUsed` — Whether a fallback model was used
+
+Prompt text, Gemini payloads, and file base64 content are **not** saved as metadata.
 
 ### PDF Processing Policy
 

@@ -20,6 +20,12 @@ Stores uploaded file metadata and content.
 | `summary` | `string?` | AI-generated summary |
 | `structure` | `string?` | AI-extracted document structure |
 | `uploadedAt` | `Date` | Upload timestamp |
+| `analysisStatus` | `string?` (v3) | Analysis status: `"pending"`, `"success"`, or `"failed"` |
+| `analysisError` | `string?` (v3) | Error message when analysis failed |
+| `analysisModel` | `string?` (v3) | Gemini model ID used for analysis |
+| `analysisPromptVersion` | `string?` (v3) | Prompt version used for analysis |
+| `analysisStartedAt` | `Date?` (v3) | When analysis started |
+| `analyzedAt` | `Date?` (v3) | When analysis completed (success only) |
 
 ### `quizzes`
 
@@ -36,6 +42,13 @@ Stores generated 4-choice quizzes.
 | `explanation` | `string?` | Explanation for the correct answer |
 | `createdAt` | `Date` | Creation timestamp |
 | `updatedAt` | `Date` | Last update timestamp |
+| `sourceFileName` | `string?` (v3) | Source file name |
+| `generationModel` | `string?` (v3) | Gemini model ID used for generation |
+| `generationPromptVersion` | `string?` (v3) | Prompt version used for generation |
+| `generationOptions` | `object?` (v3) | Generation options (difficulty, requestedCount) |
+| `generatedAt` | `Date?` (v3) | When the quiz was generated |
+| `generationSource` | `string?` (v3) | Source: `"single-file"`, `"multi-file"`, `"import"`, or `"manual"` |
+| `fallbackUsed` | `boolean?` (v3) | Whether a fallback model was used |
 
 ### `results`
 
@@ -64,28 +77,40 @@ Stores quiz play session metadata.
 | `score` | `number?` | Computed score (may be derived from results) |
 | `totalQuestions` | `number?` | Expected number of questions |
 
+## DB Migration Policy
+
+### Schema Versions
+
+- **v1**: Initial database with basic stores.
+- **v2**: Files, quizzes, results, and sessions stores with current field set.
+- **v3 (current)**: Added FileItem analysis status fields and Quiz generation metadata fields. All new fields are optional. Existing v2 data is fully compatible and not modified.
+
+### Rules
+
+1. **Never mutate existing user data** without an explicit migration plan and version bump.
+2. **Prefer adding optional fields** over destructive schema changes.
+3. **Document each version change** in `src/lib/db.ts` with rationale.
+4. **Legacy data repair** (e.g., fixing corrupted `options` or `correctOptionIndex`) must be implemented as a separate, explicitly tested task.
+5. **New required fields** should be avoided; use defaults in application code instead.
+
 ## Date Handling Policy
 
-IndexedDB natively supports `Date` objects. The application stores dates as `Date` instances inside IndexedDB.
+IndexedDB natively supports `Date` objects. The application stores dates as `Date` instances inside IndexedDB. Date fields include: `uploadedAt`, `createdAt`, `updatedAt`, `analysisStartedAt`, `analyzedAt`, `generatedAt`.
 
 ### Export (JSON)
 
-When exporting quizzes to JSON, dates are serialized as ISO strings:
-
-```ts
-exportedAt: new Date().toISOString()
-```
-
-Import/export does not include `createdAt`/`updatedAt` from the original quizzes; imported quizzes get fresh timestamps.
+When exporting quizzes to JSON:
+- `exportedAt` is serialized as an ISO string.
+- `generatedAt` (if present) is converted to ISO string.
+- Other date fields (`createdAt`, `updatedAt`) are **not** exported; imported quizzes get fresh timestamps.
+- FileItem is **not** exported.
 
 ### Import
 
-When importing from JSON, new `Date` objects are created:
-
-```ts
-createdAt: new Date(),
-updatedAt: new Date(),
-```
+When importing from JSON:
+- `generatedAt` (ISO string) is restored as a `Date` object.
+- If date restoration fails (invalid format), `generatedAt` is left undefined and the import continues.
+- Imported quizzes get `generationSource: "import"`.
 
 ### Display
 
@@ -105,21 +130,6 @@ When a file is deleted from IndexedDB:
 - **The associated quizzes are NOT deleted.**
 - Quizzes with a `fileId` pointing to a deleted file will show "元ファイル削除済み" (original file deleted) in the quizzes list.
 - This policy prevents accidental data loss — users can still study quizzes created from deleted files.
-
-## DB Migration Policy
-
-### Schema Versions
-
-- **v1**: Initial database with basic stores.
-- **v2 (current)**: Files, quizzes, results, and sessions stores with current field set.
-
-### Rules
-
-1. **Never mutate existing user data** without an explicit migration plan and version bump.
-2. **Prefer adding optional fields** over destructive schema changes.
-3. **Document each version change** in `src/lib/db.ts` with rationale.
-4. **Legacy data repair** (e.g., fixing corrupted `options` or `correctOptionIndex`) must be implemented as a separate, explicitly tested task.
-5. **New required fields** should be avoided; use defaults in application code instead.
 
 ## Session Integrity Policy
 

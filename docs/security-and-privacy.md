@@ -107,6 +107,31 @@ The application supports optional shared-secret protection for AI API routes:
 - The client stores the token in `localStorage` and prompts the user if a 401 is received
 - This is a shared-secret mechanism suitable for personal use or limited sharing, not for public-facing multi-user deployments
 
+## Quiz Generation Metadata
+
+Generated quizzes include optional metadata for quality tracking:
+
+- `sourceFileName` — Source file name used for quiz generation
+- `generationModel` — Gemini model used for generation
+- `fallbackUsed` — Whether a fallback model was used
+- `generationPromptVersion` — Prompt version identifier (not the full prompt text)
+- `generationOptions` — Options used (difficulty, requested count)
+- `generatedAt` — Generation timestamp
+
+**What is NOT saved as metadata:**
+- Prompt text (full or partial)
+- Gemini API payload (full or partial)
+- File content (text, base64-encoded PDF/image data)
+- AI response (full or partial)
+
+## File Analysis Error Handling
+
+When AI analysis fails:
+- `analysisError` stores a user-facing error message (not the full AI response or file content)
+- The original file content is **not** stored in `analysisError`
+- The full AI response is **not** stored in `analysisError`
+- Users can reanalyze files; on reanalysis, `analysisError` is cleared
+
 ## Production Logging Policy
 
 In production (`NODE_ENV === "production"`):

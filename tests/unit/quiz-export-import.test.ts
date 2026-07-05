@@ -5,6 +5,7 @@ import {
   validateImportedJson,
   convertImportedQuizToDbFormat,
   createQuizDuplicateKey,
+  type ExportedQuiz,
   type QuizExportFile,
 } from "@/lib/quiz-export-import";
 import type { Quiz } from "@/lib/db";
@@ -195,5 +196,197 @@ describe("createQuizDuplicateKey", () => {
     });
     const parsed = JSON.parse(key);
     expect(parsed.correctOptionIndex).toBe(-1);
+  });
+});
+
+describe("v3 quiz export metadata", () => {
+  it("includes generation metadata in export", () => {
+    const quiz = makeQuiz({
+      sourceFileName: "test.txt",
+      generationModel: "gemini-3.5-flash",
+      generationPromptVersion: "quiz-generation-v1",
+      generationOptions: { difficulty: "medium", requestedCount: 5 },
+      generatedAt: new Date("2026-07-04T12:00:00Z"),
+      generationSource: "single-file",
+      fallbackUsed: false,
+    });
+    const exported = convertQuizToExportFormat(quiz);
+    expect(exported.sourceFileName).toBe("test.txt");
+    expect(exported.generationModel).toBe("gemini-3.5-flash");
+    expect(exported.generationPromptVersion).toBe("quiz-generation-v1");
+    expect(exported.generationOptions?.difficulty).toBe("medium");
+    expect(exported.generatedAt).toBe("2026-07-04T12:00:00.000Z");
+    expect(exported.generationSource).toBe("single-file");
+    expect(exported.fallbackUsed).toBe(false);
+  });
+
+  it("exports generatedAt as ISO string", () => {
+    const quiz = makeQuiz({
+      generatedAt: new Date("2026-07-04T12:00:00Z"),
+    });
+    const exported = convertQuizToExportFormat(quiz);
+    expect(exported.generatedAt).toBe("2026-07-04T12:00:00.000Z");
+  });
+
+  it("omits generatedAt if not set", () => {
+    const quiz = makeQuiz({ generatedAt: undefined });
+    const exported = convertQuizToExportFormat(quiz);
+    expect(exported.generatedAt).toBeUndefined();
+  });
+
+  it("includes metadata in JSON export string", () => {
+    const quiz = makeQuiz({
+      sourceFileName: "test.txt",
+      generationModel: "gemini-3.5-flash",
+      generatedAt: new Date("2026-07-04T12:00:00Z"),
+    });
+    const json = generateExportJson([quiz]);
+    const parsed = JSON.parse(json);
+    expect(parsed.quizzes[0].sourceFileName).toBe("test.txt");
+    expect(parsed.quizzes[0].generationModel).toBe("gemini-3.5-flash");
+    expect(parsed.quizzes[0].generatedAt).toBe("2026-07-04T12:00:00.000Z");
+  });
+});
+
+describe("v3 import metadata sanitization", () => {
+  it("rejects generationOptions if it is an array", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationOptions: [] as unknown as ExportedQuiz["generationOptions"],
+    });
+    expect(dbQuiz.generationOptions).toBeUndefined();
+  });
+
+  it("rejects generationOptions.difficulty with invalid value", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationOptions: { difficulty: "impossible" as "easy" },
+    });
+    expect(dbQuiz.generationOptions?.difficulty).toBeUndefined();
+  });
+
+  it("rejects generationOptions.requestedCount if it is a string", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationOptions: { requestedCount: "5" as unknown as number },
+    });
+    expect(dbQuiz.generationOptions?.requestedCount).toBeUndefined();
+  });
+
+  it("rejects fallbackUsed if it is not boolean", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      fallbackUsed: "true" as unknown as boolean,
+    });
+    expect(dbQuiz.fallbackUsed).toBeUndefined();
+  });
+
+  it("rejects empty generationModel", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationModel: "  ",
+    });
+    expect(dbQuiz.generationModel).toBeUndefined();
+  });
+
+  it("always sets generationSource to import regardless of source value", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationSource: "single-file",
+    });
+    expect(dbQuiz.generationSource).toBe("import");
+  });
+
+  it("does not crash import with invalid metadata", () => {
+    const dbQuiz = convertImportedQuizToDbFormat({
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generationModel: 42 as unknown as string,
+      generationOptions: "bad" as unknown as ExportedQuiz["generationOptions"],
+      fallbackUsed: "yes" as unknown as boolean,
+    });
+    expect(dbQuiz).toBeDefined();
+    expect(dbQuiz.generationModel).toBeUndefined();
+    expect(dbQuiz.generationOptions).toBeUndefined();
+    expect(dbQuiz.fallbackUsed).toBeUndefined();
+  });
+});
+
+describe("v3 quiz import metadata", () => {
+  it("restores generatedAt as Date from ISO string", () => {
+    const imported = {
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      explanation: "Exp",
+      generatedAt: "2026-07-04T12:00:00.000Z",
+    };
+    const dbQuiz = convertImportedQuizToDbFormat(imported);
+    expect(dbQuiz.generatedAt).toBeInstanceOf(Date);
+    expect(dbQuiz.generatedAt?.toISOString()).toBe("2026-07-04T12:00:00.000Z");
+  });
+
+  it("sets generationSource to import", () => {
+    const imported = {
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+    };
+    const dbQuiz = convertImportedQuizToDbFormat(imported);
+    expect(dbQuiz.generationSource).toBe("import");
+  });
+
+  it("handles invalid generatedAt string gracefully", () => {
+    const imported = {
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      generatedAt: "not-a-date",
+    };
+    const dbQuiz = convertImportedQuizToDbFormat(imported);
+    expect(dbQuiz.generatedAt).toBeUndefined();
+  });
+
+  it("includes generation metadata fields", () => {
+    const imported = {
+      category: "一般",
+      question: "Test?",
+      options: ["A", "B", "C", "D"],
+      correctOptionIndex: 0,
+      sourceFileName: "test.txt",
+      generationModel: "gemini-3.5-flash",
+      generationPromptVersion: "quiz-generation-v1",
+      generationOptions: { difficulty: "hard" as const, requestedCount: 3 },
+      fallbackUsed: true,
+    };
+    const dbQuiz = convertImportedQuizToDbFormat(imported);
+    expect(dbQuiz.sourceFileName).toBe("test.txt");
+    expect(dbQuiz.generationModel).toBe("gemini-3.5-flash");
+    expect(dbQuiz.generationPromptVersion).toBe("quiz-generation-v1");
+    expect(dbQuiz.generationOptions?.difficulty).toBe("hard");
+    expect(dbQuiz.fallbackUsed).toBe(true);
   });
 });

@@ -5,7 +5,8 @@ import { useState, useRef, forwardRef } from "react";
 import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { db, type FileItem } from "@/lib/db";
-import { extractKeywordsAndSummary } from "@/lib/api-utils";
+import { analyzeFileItem } from "@/lib/file-analysis";
+import { PROMPT_VERSIONS } from "@/lib/prompt-versions";
 import { assertFileSizeWithinLimit, assertTextWithinLimit, AI_INPUT_LIMITS } from "@/lib/limits";
 import { Loader2, Upload, FileText, Image as ImageIcon, FileType } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -79,27 +80,49 @@ export const FileUpload = forwardRef<HTMLDivElement, FileUploadProps>(
 
         setProgress(40);
 
-        // キーワードと概要抽出APIを呼び出す
-        const { keywords, summary, structure } =
-          await extractKeywordsAndSummary(file, fileContent);
-
-        setProgress(80);
-
-        // ファイル情報をIndexedDBに保存
+        // 先にファイルをIndexedDBに保存
+        const now = new Date();
         const fileItem: FileItem = {
           name: file.name,
           type: file.type,
           size: file.size,
           blob: file,
           extractedText,
-          keywords,
-          summary,
-          structure, // 構成情報を追加
-          uploadedAt: new Date(),
+          keywords: [],
+          summary: "",
+          structure: "",
+          uploadedAt: now,
+          analysisStatus: "pending",
+          analysisStartedAt: now,
+          analysisPromptVersion: PROMPT_VERSIONS.keywordSummary,
         };
 
         const fileId = await db.files.add(fileItem);
-        fileItem.id = fileId; // IDを設定
+        fileItem.id = fileId;
+
+        setProgress(60);
+
+        // AI解析を実行 (analyzeFileItem でDB更新まで一元化)
+        const analyzedFile = await analyzeFileItem(
+          { ...fileItem, id: fileId },
+          fileContent,
+          setProgress
+        );
+
+        // 解析失敗時は「ファイル保存は成功」として通知
+        if (analyzedFile.analysisStatus === "failed") {
+          onUploadComplete(analyzedFile);
+          onError(
+            `ファイルは保存しましたが、AI解析に失敗しました。後で再解析できます。: ${analyzedFile.analysisError}`,
+            undefined
+          );
+          setIsUploading(false);
+          setProgress(0);
+          if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+          }
+          return;
+        }
 
         setProgress(100);
 
@@ -109,7 +132,7 @@ export const FileUpload = forwardRef<HTMLDivElement, FileUploadProps>(
         }
 
         // アップロード完了時にファイル情報を渡す
-        onUploadComplete(fileItem);
+        onUploadComplete(analyzedFile);
       } catch (error) {
         console.error("ファイルアップロード中にエラーが発生しました:", error);
         onError(

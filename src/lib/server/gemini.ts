@@ -36,14 +36,25 @@ export class GeminiApiError extends Error {
 }
 
 /**
+ * Returns the HTTP status code from a Google GenAI SDK error, or undefined.
+ */
+function getSdkErrorStatus(error: unknown): number | undefined {
+  if (error instanceof GeminiApiError) return error.status;
+  if (typeof (error as Record<string, unknown> | null)?.status === "number") {
+    return (error as Record<string, number>).status;
+  }
+  return undefined;
+}
+
+/**
  * Returns true if the error should NOT trigger a fallback attempt.
+ * Auth errors (401/403) and payload-too-large (413) are not fallback-eligible.
  */
 function isNonFallbackError(error: unknown): boolean {
-  if (error instanceof GeminiApiError) {
-    // GeminiApiError with status 413 (payload too large) should not fallback
-    if (error.status === 413) return true;
-  }
-  // Check for HTTP 413 / payload too large errors from the API
+  const status = getSdkErrorStatus(error);
+  if (status === 401 || status === 403 || status === 413) return true;
+
+  // Fall back to message-based detection for 413 (payload too large)
   const message =
     error instanceof Error ? error.message : String(error ?? "");
   const lower = message.toLowerCase();
@@ -77,7 +88,7 @@ export async function generateGeminiJson<T>(
   if (!apiKey) {
     throw new GeminiApiError(
       "Gemini APIキーが設定されていません。",
-      500,
+      503,
       "GEMINI_API_KEY_MISSING"
     );
   }
@@ -181,6 +192,23 @@ export async function generateGeminiJson<T>(
         );
       }
     } catch (apiError) {
+      // Check for auth/access errors from the SDK before fallback
+      const sdkStatus = getSdkErrorStatus(apiError);
+      if (sdkStatus === 401) {
+        throw new GeminiApiError(
+          "Gemini APIの認証に失敗しました。APIキーが正しいか確認してください。",
+          401,
+          "AI_AUTHENTICATION_ERROR"
+        );
+      }
+      if (sdkStatus === 403) {
+        throw new GeminiApiError(
+          "Gemini APIへのアクセスが拒否されました。サブスクリプションの状態を確認してください。",
+          503,
+          "AI_PERMISSION_DENIED"
+        );
+      }
+
       // Check if this error should NOT trigger fallback
       if (isNonFallbackError(apiError)) {
         // Re-throw non-fallback errors immediately
@@ -231,6 +259,23 @@ export async function generateGeminiJson<T>(
       const lastErrorObj =
         lastError instanceof Error ? lastError : new Error(String(lastError));
       const message = lastErrorObj.message.toLowerCase();
+      const lastStatus = getSdkErrorStatus(lastError);
+
+      // Check for auth errors from lastError
+      if (lastStatus === 401) {
+        throw new GeminiApiError(
+          "Gemini APIの認証に失敗しました。APIキーが正しいか確認してください。",
+          401,
+          "AI_AUTHENTICATION_ERROR"
+        );
+      }
+      if (lastStatus === 403) {
+        throw new GeminiApiError(
+          "Gemini APIへのアクセスが拒否されました。サブスクリプションの状態を確認してください。",
+          503,
+          "AI_PERMISSION_DENIED"
+        );
+      }
 
       // Check for quota / rate limit
       if (
@@ -288,21 +333,46 @@ export async function generateGeminiJson<T>(
 }
 
 export function toGeminiErrorResponse(error: unknown): {
-  body: Record<string, unknown>;
+  body: { error: { message: string; code: string; status: number; retryable?: boolean } };
   status: number;
 } {
   if (error instanceof GeminiApiError) {
+    const nonRetryableCodes = new Set([
+      "GEMINI_API_KEY_MISSING",
+      "AI_PERMISSION_DENIED",
+      "AI_AUTHENTICATION_ERROR",
+      "CONFIGURATION_REQUIRED",
+      "UNAUTHORIZED",
+      "VALIDATION_ERROR",
+      "AI_PAYLOAD_TOO_LARGE",
+      "BLOCKED",
+    ]);
+
+    const retryable =
+      !nonRetryableCodes.has(error.code ?? "") &&
+      (error.status === 429 || error.status >= 500);
     return {
       body: {
-        error: error.message,
-        code: error.code,
+        error: {
+          message: error.message,
+          code: error.code ?? "AI_PROVIDER_ERROR",
+          status: error.status,
+          retryable,
+        },
       },
       status: error.status,
     };
   }
 
   return {
-    body: { error: "AIモデルとの通信に失敗しました。", code: "AI_PROVIDER_ERROR" },
+    body: {
+      error: {
+        message: "AIモデルとの通信に失敗しました。",
+        code: "AI_PROVIDER_ERROR",
+        status: 502,
+        retryable: true,
+      },
+    },
     status: 502,
   };
 }
