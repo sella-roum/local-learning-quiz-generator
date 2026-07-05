@@ -145,7 +145,7 @@ export default function QuizSessionPage() {
   );
 
   const handleTimeUp = useCallback(async () => {
-    if (answerFinalizedRef.current) return;
+    if (isAnswered || answerFinalizedRef.current) return;
     if (!sessionId) {
       setError("セッションIDが指定されていません。");
       return;
@@ -161,16 +161,16 @@ export default function QuizSessionPage() {
     });
 
     await saveAnswerResult(result);
-  }, [currentIndex, quizzes, sessionId, saveAnswerResult]);
+  }, [currentIndex, isAnswered, quizzes, sessionId, saveAnswerResult]);
 
   useEffect(() => {
-    if (timeLeft === null || answerFinalizedRef.current) return;
+    if (timeLeft === null || isAnswered || answerFinalizedRef.current) return;
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev === null || prev <= 1) {
           clearInterval(timer);
-          if (!answerFinalizedRef.current) {
+          if (!isAnswered && !answerFinalizedRef.current) {
             handleTimeUp();
           }
           return 0;
@@ -180,7 +180,7 @@ export default function QuizSessionPage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [timeLeft, handleTimeUp]);
+  }, [timeLeft, isAnswered, handleTimeUp]);
 
   const handleSelectOption = useCallback(
     async (optionIndex: number) => {
@@ -337,6 +337,24 @@ export default function QuizSessionPage() {
   }
 
   const currentQuiz = quizzes[currentIndex];
+
+  if (!currentQuiz) {
+    return (
+      <MainLayout>
+        <div className="space-y-6">
+          <Alert variant="destructive">
+            <AlertCircle className="h-4 w-4" />
+            <AlertTitle>エラー</AlertTitle>
+            <AlertDescription>
+              現在のクイズを取得できませんでした。クイズ開始画面からやり直してください。
+            </AlertDescription>
+          </Alert>
+          <Button onClick={() => router.push("/play")}>戻る</Button>
+        </div>
+      </MainLayout>
+    );
+  }
+
   const progress = ((currentIndex + 1) / quizzes.length) * 100;
 
   return (

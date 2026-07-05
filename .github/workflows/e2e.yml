@@ -6,6 +6,8 @@ on:
 jobs:
   e2e:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     env:
       NODE_ENV: test

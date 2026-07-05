@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { clearAppIndexedDb, seedQuizzes, seedSession } from "./helpers/indexeddb";
+import { clearAppIndexedDb, countResults, seedQuizzes, seedSession } from "./helpers/indexeddb";
 import { MOCK_QUIZZES, MOCK_IN_PROGRESS_SESSION } from "./helpers/test-data";
 
 test.describe("Quiz play flow", () => {
@@ -61,25 +61,7 @@ test.describe("Quiz play flow", () => {
     await expect(page).toHaveURL(/\/results/, { timeout: 10000 });
 
     // Count results in IndexedDB
-    const resultCount = await page.evaluate(async () => {
-      return new Promise<number>((resolve, reject) => {
-        const request = indexedDB.open("QuizDatabase");
-        request.onupgradeneeded = () => {
-          if (!request.result.objectStoreNames.contains("results")) {
-            request.result.createObjectStore("results", { keyPath: "id", autoIncrement: true });
-          }
-        };
-        request.onsuccess = () => {
-          const db = request.result;
-          const tx = db.transaction("results", "readonly");
-          const store = tx.objectStore("results");
-          const countRequest = store.count();
-          countRequest.onsuccess = () => resolve(countRequest.result);
-          countRequest.onerror = () => reject(countRequest.error);
-        };
-        request.onerror = () => reject(request.error);
-      });
-    });
+    const resultCount = await countResults(page);
     expect(resultCount).toBe(1);
   });
 });

@@ -1,21 +1,6 @@
 import type { Page } from "@playwright/test";
 
-const DB_NAME = "QuizDatabase";
-
-function ensureStoresExist(db: IDBDatabase): void {
-  if (!db.objectStoreNames.contains("files")) {
-    db.createObjectStore("files", { keyPath: "id", autoIncrement: true });
-  }
-  if (!db.objectStoreNames.contains("quizzes")) {
-    db.createObjectStore("quizzes", { keyPath: "id", autoIncrement: true });
-  }
-  if (!db.objectStoreNames.contains("results")) {
-    db.createObjectStore("results", { keyPath: "id", autoIncrement: true });
-  }
-  if (!db.objectStoreNames.contains("sessions")) {
-    db.createObjectStore("sessions", { keyPath: "id" });
-  }
-}
+export const DB_NAME = "QuizDatabase";
 
 export async function clearAppIndexedDb(page: Page): Promise<void> {
   await page.evaluate((dbName) => {
@@ -145,6 +130,70 @@ export async function seedQuizzes(
       request.onerror = () => reject(request.error);
     });
   }, { dbName: DB_NAME, data: quizzes });
+}
+
+export async function countResults(page: Page): Promise<number> {
+  return page.evaluate((dbName) => {
+    return new Promise<number>((resolve, reject) => {
+      const request = indexedDB.open(dbName);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains("results")) {
+          db.createObjectStore("results", { keyPath: "id", autoIncrement: true });
+        }
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction("results", "readonly");
+        const countRequest = tx.objectStore("results").count();
+        countRequest.onsuccess = () => {
+          db.close();
+          resolve(countRequest.result);
+        };
+        countRequest.onerror = () => {
+          db.close();
+          reject(countRequest.error);
+        };
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }, DB_NAME);
+}
+
+export async function clearQuizzes(page: Page): Promise<void> {
+  await page.evaluate((dbName) => {
+    function ensure(db: IDBDatabase): void {
+      if (!db.objectStoreNames.contains("files")) {
+        db.createObjectStore("files", { keyPath: "id", autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains("quizzes")) {
+        db.createObjectStore("quizzes", { keyPath: "id", autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains("results")) {
+        db.createObjectStore("results", { keyPath: "id", autoIncrement: true });
+      }
+      if (!db.objectStoreNames.contains("sessions")) {
+        db.createObjectStore("sessions", { keyPath: "id" });
+      }
+    }
+    return new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(dbName);
+      request.onupgradeneeded = () => {
+        ensure(request.result);
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        const tx = db.transaction("quizzes", "readwrite");
+        tx.objectStore("quizzes").clear();
+        tx.oncomplete = () => {
+          db.close();
+          resolve();
+        };
+        tx.onerror = () => reject(tx.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  }, DB_NAME);
 }
 
 export async function seedCompletedSession(

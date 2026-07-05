@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { clearAppIndexedDb, seedQuizzes } from "./helpers/indexeddb";
+import { clearAppIndexedDb, clearQuizzes, seedQuizzes } from "./helpers/indexeddb";
 import { MOCK_QUIZZES, MOCK_EXPORT_JSON } from "./helpers/test-data";
 import path from "path";
 import fs from "fs";
@@ -56,25 +56,7 @@ test.describe("Import/Export flow", () => {
     expect(exportedQuiz).toHaveProperty("fallbackUsed");
 
     // Clear all quizzes from IndexedDB
-    await page.evaluate(async () => {
-      return new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open("QuizDatabase");
-        request.onupgradeneeded = () => {
-          if (!request.result.objectStoreNames.contains("quizzes")) {
-            request.result.createObjectStore("quizzes", { keyPath: "id", autoIncrement: true });
-          }
-        };
-        request.onsuccess = () => {
-          const db = request.result;
-          const tx = db.transaction("quizzes", "readwrite");
-          const store = tx.objectStore("quizzes");
-          store.clear();
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-        };
-        request.onerror = () => reject(request.error);
-      });
-    });
+    await clearQuizzes(page);
 
     // Reload page to reflect cleared state
     await page.reload();
@@ -94,24 +76,27 @@ test.describe("Import/Export flow", () => {
     }
     fs.writeFileSync(importFilePath, JSON.stringify(MOCK_EXPORT_JSON));
 
-    // Find the file input in the dialog and set the file
-    const importFileInput = page.getByLabel("ファイルを選択", { exact: false }).first();
-    await importFileInput.setInputFiles(importFilePath);
+    try {
+      // Find the file input in the dialog and set the file
+      const importFileInput = page.getByLabel("ファイルを選択", { exact: false }).first();
+      await importFileInput.setInputFiles(importFilePath);
 
-    // Wait for the import button to appear (file validated, quizzes shown)
-    const importButton = page.getByRole("button", { name: "インポート" }).last();
-    await expect(importButton).toBeVisible({ timeout: 10000 });
+      // Wait for the import button to appear (file validated, quizzes shown)
+      const importButton = page.getByRole("button", { name: "インポート" }).last();
+      await expect(importButton).toBeVisible({ timeout: 10000 });
 
-    // Click import to trigger the actual import
-    await importButton.click();
+      // Click import to trigger the actual import
+      await importButton.click();
 
-    // Wait for import to complete and dialog to close, then quizzes appear
-    await expect(page.getByTestId("quiz-list-item").first()).toBeVisible({ timeout: 15000 });
+      // Wait for import to complete and dialog to close, then quizzes appear
+      await expect(page.getByTestId("quiz-list-item").first()).toBeVisible({ timeout: 15000 });
 
-    // Verify the imported quiz displays correctly
-    await expect(page.getByText("Playwrightは何に使われるツールですか？")).toBeVisible();
-
-    // Clean up
-    fs.unlinkSync(importFilePath);
+      // Verify the imported quiz displays correctly
+      await expect(page.getByText("Playwrightは何に使われるツールですか？")).toBeVisible();
+    } finally {
+      if (fs.existsSync(importFilePath)) {
+        fs.unlinkSync(importFilePath);
+      }
+    }
   });
 });

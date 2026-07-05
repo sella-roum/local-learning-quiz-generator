@@ -22,19 +22,3 @@ export async function setupApiMocks(page: Page): Promise<void> {
   });
 }
 
-export async function assertApiCalled(
-  page: Page,
-  urlPattern: string | RegExp
-): Promise<boolean> {
-  let called = false;
-  await page.unroute(urlPattern);
-  await page.route(urlPattern, async (route) => {
-    called = true;
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({}),
-    });
-  });
-  return called;
-}

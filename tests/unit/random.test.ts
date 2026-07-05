@@ -34,11 +34,13 @@ describe("shuffleArray", () => {
   });
 
   it("should swap elements when Math.random produces specific values", () => {
-    vi.spyOn(Math, "random").mockImplementation(() => 0.5);
-    const input = [1, 2, 3];
-    const result = shuffleArray(input);
-    expect(result).toHaveLength(3);
-    expect(result.sort()).toEqual([1, 2, 3]);
-    vi.restoreAllMocks();
+    const randomSpy = vi.spyOn(Math, "random").mockImplementation(() => 0.5);
+    try {
+      const input = [1, 2, 3];
+      const result = shuffleArray(input);
+      expect(result).toEqual([1, 3, 2]);
+    } finally {
+      randomSpy.mockRestore();
+    }
   });
 });
