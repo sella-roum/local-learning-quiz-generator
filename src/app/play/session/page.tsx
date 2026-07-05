@@ -2,7 +2,7 @@
 
 import { Badge } from "@/components/ui/badge";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { MainLayout } from "@/components/main-layout";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,8 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Progress } from "@/components/ui/progress";
 import { db, type Quiz, type Result } from "@/lib/db";
+import { shuffleArray } from "@/lib/random";
+import { buildQuizResult, buildTimedOutResult } from "@/lib/result-save";
 import {
   AlertCircle,
   ArrowRight,
@@ -23,6 +25,7 @@ import {
   XCircle,
   HelpCircle,
   Timer,
+  RefreshCw,
 } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import confetti from "canvas-confetti";
@@ -52,18 +55,11 @@ export default function QuizSessionPage() {
   const [timeLeft, setTimeLeft] = useState<number | null>(null);
   const [score, setScore] = useState(0);
   const [isSavingResult, setIsSavingResult] = useState(false);
+  const [resultSaveError, setResultSaveError] = useState<string | null>(null);
+  const [pendingResult, setPendingResult] = useState<Result | null>(null);
 
-  // 配列をシャッフルする関数
-  const shuffleArray = <T,>(array: T[]): T[] => {
-    const newArray = [...array];
-    for (let i = newArray.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
-    }
-    return newArray;
-  };
+  const answerFinalizedRef = useRef(false);
 
-  // 選択肢をシャッフルする関数
   const shuffleQuizOptions = useCallback((quiz: Quiz) => {
     const options = quiz.options.map((text, index) => ({
       originalIndex: index,
@@ -73,7 +69,6 @@ export default function QuizSessionPage() {
     setShuffledOptions(shuffleArray(options));
   }, []);
 
-  // クイズを取得
   const fetchQuizzes = useCallback(async () => {
     try {
       if (!sessionId) {
@@ -91,7 +86,6 @@ export default function QuizSessionPage() {
         return;
       }
 
-      // セッションに保存されたクイズIDからクイズを取得
       const quizPromises = session.quizIds.map((id) => db.quizzes.get(id));
       const quizResults = await Promise.all(quizPromises);
       const validQuizzes = quizResults.filter(Boolean) as Quiz[];
@@ -104,12 +98,10 @@ export default function QuizSessionPage() {
 
       setQuizzes(validQuizzes);
 
-      // 最初の問題の選択肢をシャッフル
       if (validQuizzes.length > 0) {
         shuffleQuizOptions(validQuizzes[0]);
       }
 
-      // タイマーを設定
       setTimeLeft(timeLimit);
     } catch (error) {
       console.error("クイズの取得中にエラーが発生しました:", error);
@@ -119,16 +111,41 @@ export default function QuizSessionPage() {
     }
   }, [shuffleQuizOptions, sessionId, timeLimit]);
 
-  // 初期化時にクイズを取得
-  /* eslint-disable react-hooks/set-state-in-effect -- 初期化処理: 非同期fetch後のsetStateは同期的カスケードを発生させない */
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     fetchQuizzes();
   }, [fetchQuizzes]);
-  /* eslint-enable react-hooks/set-state-in-effect */
 
-  // 時間切れの処理
+  const saveAnswerResult = useCallback(
+    async (result: Result): Promise<boolean> => {
+      if (answerFinalizedRef.current) {
+        return false;
+      }
+
+      answerFinalizedRef.current = true;
+      setIsSavingResult(true);
+      setResultSaveError(null);
+      setPendingResult(result);
+
+      try {
+        await db.results.add(result);
+        setResults((prev) => [...prev, result]);
+        setPendingResult(null);
+        return true;
+      } catch (error) {
+        console.error("結果の保存中にエラーが発生しました:", error);
+        answerFinalizedRef.current = false;
+        setResultSaveError("結果の保存に失敗しました。通信状態やブラウザ容量を確認し、再保存してください。");
+        return false;
+      } finally {
+        setIsSavingResult(false);
+      }
+    },
+    []
+  );
+
   const handleTimeUp = useCallback(async () => {
-    if (isAnswered) return;
+    if (answerFinalizedRef.current) return;
     if (!sessionId) {
       setError("セッションIDが指定されていません。");
       return;
@@ -138,38 +155,22 @@ export default function QuizSessionPage() {
     setIsCorrect(false);
 
     const currentQuiz = quizzes[currentIndex];
-
-    // 結果を保存
-    const result: Result = {
+    const result = buildTimedOutResult({
       quizId: currentQuiz.id as number,
-      selectedOptionIndex: -1, // 時間切れは-1
-      isCorrect: false,
-      answeredAt: new Date(),
       sessionId,
-    };
+    });
 
-    try {
-      setIsSavingResult(true);
-      await db.results.add(result);
-      setResults((prev) => [...prev, result]);
-    } catch (error) {
-      console.error("結果の保存中にエラーが発生しました:", error);
-      setError("結果の保存中にエラーが発生しました");
-    } finally {
-      setIsSavingResult(false);
-    }
-  }, [currentIndex, isAnswered, quizzes, sessionId, setIsSavingResult]);
+    await saveAnswerResult(result);
+  }, [currentIndex, quizzes, sessionId, saveAnswerResult]);
 
-  // タイマー処理
   useEffect(() => {
-    if (timeLeft === null || isAnswered) return;
+    if (timeLeft === null || answerFinalizedRef.current) return;
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev === null || prev <= 1) {
           clearInterval(timer);
-          // 時間切れの場合は不正解として処理
-          if (!isAnswered) {
+          if (!answerFinalizedRef.current) {
             handleTimeUp();
           }
           return 0;
@@ -179,12 +180,11 @@ export default function QuizSessionPage() {
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [timeLeft, isAnswered, handleTimeUp]);
+  }, [timeLeft, handleTimeUp]);
 
-  // 選択肢をクリックした時の処理
   const handleSelectOption = useCallback(
     async (optionIndex: number) => {
-      if (isAnswered) return;
+      if (answerFinalizedRef.current) return;
       if (!sessionId) {
         setError("セッションIDが指定されていません。");
         return;
@@ -199,8 +199,7 @@ export default function QuizSessionPage() {
       setIsCorrect(correct);
 
       if (correct) {
-        setScore(score + 1);
-        // 正解時に紙吹雪エフェクト
+        setScore((prev) => prev + 1);
         confetti({
           particleCount: 100,
           spread: 70,
@@ -208,46 +207,34 @@ export default function QuizSessionPage() {
         });
       }
 
-      // 結果を保存
-      const result: Result = {
+      const result = buildQuizResult({
         quizId: currentQuiz.id as number,
-        selectedOptionIndex: originalIndex, // 元の選択肢のインデックスを保存
-        isCorrect: correct,
-        answeredAt: new Date(),
+        selectedOptionIndex: originalIndex,
+        correctOptionIndex: currentQuiz.correctOptionIndex,
         sessionId,
-      };
+      });
 
-      try {
-        setIsSavingResult(true);
-        await db.results.add(result);
-        setResults((prev) => [...prev, result]);
-      } catch (error) {
-        console.error("結果の保存中にエラーが発生しました:", error);
-        setError("結果の保存中にエラーが発生しました");
-      } finally {
-        setIsSavingResult(false);
-      }
+      await saveAnswerResult(result);
     },
-    [
-      currentIndex,
-      isAnswered,
-      shuffledOptions,
-      quizzes,
-      sessionId,
-      score,
-    ]
+    [currentIndex, shuffledOptions, quizzes, sessionId, saveAnswerResult]
   );
 
-  // セッションを終了して結果画面に遷移
+  const handleRetrySaveResult = useCallback(async () => {
+    if (!pendingResult) return;
+    answerFinalizedRef.current = false;
+    await saveAnswerResult(pendingResult);
+  }, [pendingResult, saveAnswerResult]);
+
   const finishSession = useCallback(async () => {
     if (isSavingResult) return;
+    if (resultSaveError) return;
+    if (pendingResult) return;
     if (!sessionId) {
       setError("セッションIDが指定されていません。");
       return;
     }
 
     try {
-      // IndexedDB上の保存済み結果からscoreを再計算
       const sessionResults = await db.results
         .where("sessionId")
         .equals(sessionId)
@@ -258,28 +245,41 @@ export default function QuizSessionPage() {
         score: sessionResults.filter((r) => r.isCorrect).length,
       });
 
-      // 結果画面に遷移
       router.push(`/results?sessionId=${sessionId}`);
     } catch (error) {
       console.error("セッション終了処理中にエラーが発生しました:", error);
       setError("セッション終了処理中にエラーが発生しました");
     }
-  }, [isSavingResult, sessionId, router]);
+  }, [isSavingResult, resultSaveError, pendingResult, sessionId, router]);
 
-  // 次の問題に進む
   const handleNextQuestion = useCallback(() => {
+    if (isSavingResult) return;
+    if (resultSaveError) return;
+    if (pendingResult) return;
+
     if (currentIndex < quizzes.length - 1) {
       const nextIndex = currentIndex + 1;
       setCurrentIndex(nextIndex);
+      answerFinalizedRef.current = false;
+      setResultSaveError(null);
+      setPendingResult(null);
       shuffleQuizOptions(quizzes[nextIndex]);
       setSelectedOption(null);
       setIsAnswered(false);
-      setTimeLeft(timeLimit); // タイマーをリセット
+      setTimeLeft(timeLimit);
     } else {
-      // 全問終了したら結果画面に遷移
       finishSession();
     }
-  }, [currentIndex, quizzes, shuffleQuizOptions, timeLimit, finishSession]);
+  }, [
+    currentIndex,
+    quizzes,
+    shuffleQuizOptions,
+    timeLimit,
+    finishSession,
+    isSavingResult,
+    resultSaveError,
+    pendingResult,
+  ]);
 
   if (isLoading) {
     return (
@@ -412,9 +412,7 @@ export default function QuizSessionPage() {
                       <Button
                         key={index}
                         variant="outline"
-                        // 高さを自動調整し、内容を左寄せにする
                         className={`quiz-option h-auto justify-start text-left ${
-                          // text-left を Button に移動
                           isAnswered &&
                           option.originalIndex ===
                             currentQuiz.correctOptionIndex
@@ -428,30 +426,23 @@ export default function QuizSessionPage() {
                         onClick={() => handleSelectOption(index)}
                         disabled={isAnswered}
                       >
-                        {/* アイテムを中央揃えに戻す */}
                         <div className="flex items-center gap-3 w-full">
-                          {/* shrink-0 は維持、マージン削除 */}
                           <div className="flex-shrink-0 flex items-center justify-center w-8 h-8 rounded-full bg-primary/10 text-primary font-bold">
                             {String.fromCharCode(65 + index)}
                           </div>
-                          {/* テキスト折り返しと単語の強制改行を許可 */}
                           <span className="flex-grow whitespace-normal break-words">
                             {option.text}
                           </span>
-                          {/* アイコンを右端に配置するためのコンテナ */}
-                          {/* self-center は親が items-center なので不要 */}
                           <div className="flex-shrink-0 ml-auto pl-2">
                             {isAnswered &&
                               option.originalIndex ===
                                 currentQuiz.correctOptionIndex && (
-                                // アイコンサイズを明示的に指定
                                 <CheckCircle className="quiz-option-icon text-green-600 w-5 h-5" />
                               )}
                             {isAnswered &&
                               index === selectedOption &&
                               option.originalIndex !==
                                 currentQuiz.correctOptionIndex && (
-                                // アイコンサイズを明示的に指定
                                 <XCircle className="quiz-option-icon text-red-600 w-5 h-5" />
                               )}
                           </div>
@@ -461,94 +452,110 @@ export default function QuizSessionPage() {
                   ))}
                 </div>
               </CardContent>
-              {/* デフォルトは縦並び (flex-col)、sm (640px) 以上で横並び (flex-row) に */}
               <CardFooter className="flex flex-col sm:flex-row sm:justify-between sm:items-center border-t bg-muted/20 p-4">
                 {isAnswered ? (
-                  // モバイルでも幅いっぱいを使うように w-full を追加
                   <div className="flex-1 w-full">
-                    <Alert
-                      variant={isCorrect ? "default" : "destructive"}
-                      // items-left を削除 (デフォルトの items-center で良い場合) または調整
-                      // text-left を AlertDescription など適切な場所に追加する方が良い場合もある
-                      className={`flex flex-col ${
-                        isCorrect
-                          ? "bg-green-100 dark:bg-green-900/30 border-green-300 dark:border-green-700"
-                          : "bg-red-100 dark:bg-red-900/30"
-                      }`}
-                    >
-                      <AlertTitle>
-                        <div className="flex items-center gap-2">
-                          {isCorrect ? (
-                            <>
-                              <CheckCircle className="h-4 w-4 text-green-600" />
-                              <span className="font-bold text-green-700 dark:text-green-400">
-                                正解！
-                              </span>
-                            </>
-                          ) : (
-                            <>
-                              <XCircle className="h-4 w-4 text-red-600" />
-                              <span className="font-bold text-red-700 dark:text-red-400">
-                                不正解
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </AlertTitle>
-                      <AlertDescription
-                        // ここに text-left を追加して、説明文を左寄せに
-                        className={`text-left ${
+                    {resultSaveError && (
+                      <Alert
+                        variant="destructive"
+                        className="mb-2"
+                      >
+                        <AlertCircle className="h-4 w-4" />
+                        <AlertTitle>保存エラー</AlertTitle>
+                        <AlertDescription>
+                          {resultSaveError}
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={handleRetrySaveResult}
+                            disabled={isSavingResult}
+                            className="mt-2"
+                            data-testid="retry-save-result-button"
+                          >
+                            <RefreshCw className="h-4 w-4 mr-1" />
+                            再保存
+                          </Button>
+                        </AlertDescription>
+                      </Alert>
+                    )}
+                    {!resultSaveError && (
+                      <Alert
+                        variant={isCorrect ? "default" : "destructive"}
+                        className={`flex flex-col ${
                           isCorrect
-                            ? "text-green-700 dark:text-green-400"
-                            : "text-red-700 dark:text-red-400"
+                            ? "bg-green-100 dark:bg-green-900/30 border-green-300 dark:border-green-700"
+                            : "bg-red-100 dark:bg-red-900/30"
                         }`}
                       >
-                        {isCorrect
-                          ? "素晴らしい！正解です。"
-                          : `正解は ${String.fromCharCode(
-                              65 +
-                                shuffledOptions.findIndex(
-                                  // A, B, C... で表示
-                                  (o) =>
-                                    o.originalIndex ===
-                                    currentQuiz.correctOptionIndex
-                                )
-                            )}: ${
-                              currentQuiz.options[
-                                currentQuiz.correctOptionIndex
-                              ]
-                            } です。`}
-                        {currentQuiz.explanation && (
-                          <div
-                            // text-left をここにも追加
-                            className={`mt-2 pt-2 border-t text-left ${
-                              isCorrect
-                                ? "border-green-300 dark:border-green-700"
-                                : "border-red-300 dark:border-red-700"
-                            }`}
-                          >
-                            <div className="flex items-center gap-1 mb-1">
-                              <HelpCircle className="h-4 w-4" />
-                              <span className="font-semibold">解説:</span>
-                            </div>
-                            {currentQuiz.explanation}
+                        <AlertTitle>
+                          <div className="flex items-center gap-2">
+                            {isCorrect ? (
+                              <>
+                                <CheckCircle className="h-4 w-4 text-green-600" />
+                                <span className="font-bold text-green-700 dark:text-green-400">
+                                  正解！
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <XCircle className="h-4 w-4 text-red-600" />
+                                <span className="font-bold text-red-700 dark:text-red-400">
+                                  不正解
+                                </span>
+                              </>
+                            )}
                           </div>
-                        )}
-                      </AlertDescription>
-                    </Alert>
+                        </AlertTitle>
+                        <AlertDescription
+                          className={`text-left ${
+                            isCorrect
+                              ? "text-green-700 dark:text-green-400"
+                              : "text-red-700 dark:text-red-400"
+                          }`}
+                        >
+                          {isCorrect
+                            ? "素晴らしい！正解です。"
+                            : `正解は ${String.fromCharCode(
+                                65 +
+                                  shuffledOptions.findIndex(
+                                    (o) =>
+                                      o.originalIndex ===
+                                      currentQuiz.correctOptionIndex
+                                  )
+                              )}: ${
+                                currentQuiz.options[
+                                  currentQuiz.correctOptionIndex
+                                ]
+                              } です。`}
+                          {currentQuiz.explanation && (
+                            <div
+                              className={`mt-2 pt-2 border-t text-left ${
+                                isCorrect
+                                  ? "border-green-300 dark:border-green-700"
+                                  : "border-red-300 dark:border-red-700"
+                              }`}
+                            >
+                              <div className="flex items-center gap-1 mb-1">
+                                <HelpCircle className="h-4 w-4" />
+                                <span className="font-semibold">解説:</span>
+                              </div>
+                              {currentQuiz.explanation}
+                            </div>
+                          )}
+                        </AlertDescription>
+                      </Alert>
+                    )}
                   </div>
                 ) : (
-                  // 回答前も高さを合わせるため (必要なら)
                   <div className="flex-1 w-full"></div>
                 )}
 
-                {isAnswered && (
+                {isAnswered && !resultSaveError && (
                   <Button
                     onClick={handleNextQuestion}
-                    disabled={isSavingResult}
-                    // モバイルでは上マージン(mt-4)と幅いっぱい(w-full)
-                    // sm以上では上マージンなし(sm:mt-0)、幅自動(sm:w-auto)、左マージン(sm:ml-4)
+                    disabled={isSavingResult || !!pendingResult}
                     className="mt-4 w-full sm:mt-0 sm:w-auto sm:ml-4 bg-primary hover:bg-primary/90"
+                    data-testid="next-question-button"
                   >
                     {isSavingResult ? (
                       "保存中..."

@@ -160,7 +160,7 @@ export function FileList({
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.3 }}
             >
-              <Card className="overflow-hidden hover:shadow-md transition-shadow duration-300 border-2">
+              <Card className="overflow-hidden hover:shadow-md transition-shadow duration-300 border-2" data-testid="file-card">
                 <CardHeader className="bg-gradient-to-r from-muted/50 to-background p-4 pb-3">
                   <div className="flex items-start justify-between">
                     <div className="flex items-center gap-2">
@@ -257,6 +257,7 @@ export function FileList({
                     size="sm"
                     onClick={() => onCreateQuiz(file.id as number)}
                     className="bg-primary/10 hover:bg-primary/100 text-primary"
+                    data-testid="create-quiz-button"
                   >
                     <PlusCircle className="h-4 w-4 mr-1" />
                     クイズ作成

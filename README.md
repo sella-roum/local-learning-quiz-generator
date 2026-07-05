@@ -196,6 +196,16 @@ npm run build
 npm start
 ```
 
+### E2E Testing
+
+E2E tests are designed to run without a real Gemini API key.
+
+- `/api/extract-keywords-summary` and `/api/generate-quiz` are mocked with Playwright `page.route()` in UI-flow tests.
+- DB-seeded E2E tests use IndexedDB test data and do not call AI API routes.
+- `APP_ACCESS_TOKEN` is not required for local/test E2E because mocked API routes bypass real server-side AI calls.
+- If E2E is run against a production-like build with `APP_ACCESS_TOKEN`, seed the same token into localStorage before API requests.
+- E2E is not part of the default required CI. Use `npm run test:e2e` locally or run the manual GitHub Actions workflow.
+
 ### PWA / Offline support
 
 PWA support is currently disabled.

@@ -183,7 +183,7 @@ export default function ResultsPage() {
           </p>
         </div>
 
-        <Card className="overflow-hidden border-2 animate-fade-in">
+        <Card className="overflow-hidden border-2 animate-fade-in" data-testid="session-result-summary">
           <div className="bg-gradient-to-r from-primary/20 to-secondary/20 p-1"></div>
           <CardHeader>
             <div className="flex items-center justify-between">

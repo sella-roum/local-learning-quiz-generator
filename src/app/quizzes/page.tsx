@@ -418,7 +418,7 @@ export default function QuizzesPage() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.3, delay: index * 0.05 }}
                   >
-                    <Card className="card-hover border-2 overflow-hidden">
+                    <Card className="card-hover border-2 overflow-hidden" data-testid="quiz-list-item">
                       <CardHeader className="pb-2 bg-gradient-to-r from-background to-muted/50">
                         <div className="flex justify-between items-start">
                           <div className="space-y-1 overflow-hidden min-w-0">
