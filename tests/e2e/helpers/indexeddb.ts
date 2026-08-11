@@ -2,33 +2,37 @@ import type { Page } from "@playwright/test";
 
 export const DB_NAME = "QuizDatabase";
 
+async function waitForAppIndexedDbReady(page: Page): Promise<void> {
+  await page.getByRole("main").waitFor({ state: "visible" });
+
+  await page.waitForFunction(async (dbName) => {
+    const databases = await indexedDB.databases();
+    return databases.some(
+      (database) => database.name === dbName && (database.version ?? 0) > 0
+    );
+  }, DB_NAME);
+}
+
 export async function clearAppIndexedDb(page: Page): Promise<void> {
+  await waitForAppIndexedDbReady(page);
+
   await page.evaluate((dbName) => {
-    function ensure(db: IDBDatabase): void {
-      if (!db.objectStoreNames.contains("files")) {
-        db.createObjectStore("files", { keyPath: "id", autoIncrement: true });
-      }
-      if (!db.objectStoreNames.contains("quizzes")) {
-        db.createObjectStore("quizzes", { keyPath: "id", autoIncrement: true });
-      }
-      if (!db.objectStoreNames.contains("results")) {
-        db.createObjectStore("results", { keyPath: "id", autoIncrement: true });
-      }
-      if (!db.objectStoreNames.contains("sessions")) {
-        db.createObjectStore("sessions", { keyPath: "id" });
-      }
-    }
     return new Promise<void>((resolve, reject) => {
       const request = indexedDB.open(dbName);
       request.onupgradeneeded = () => {
-        ensure(request.result);
+        request.transaction?.abort();
+        reject(
+          new Error("QuizDatabase was not initialized by the application")
+        );
       };
       request.onsuccess = () => {
         const db = request.result;
         const storeNames = Array.from(db.objectStoreNames);
         if (storeNames.length === 0) {
           db.close();
-          resolve();
+          reject(
+            new Error("QuizDatabase was not initialized by the application")
+          );
           return;
         }
         let completed = 0;
@@ -42,7 +46,8 @@ export async function clearAppIndexedDb(page: Page): Promise<void> {
               resolve();
             }
           };
-          tx.onerror = () => reject(new Error(`Failed to clear store: ${storeName}`));
+          tx.onerror = () =>
+            reject(new Error(`Failed to clear store: ${storeName}`));
         }
       };
       request.onerror = () => reject(new Error("Failed to open database"));

@@ -118,3 +118,4 @@ What this PR covers and what it explicitly does not cover.
 - Do not output full AI responses, file contents, or generated quiz text in production logs.
 - In production (`NODE_ENV === "production"`), limit logs to error types, HTTP status codes, model names, and input types.
 - Do not suppress error messages to the point where debugging becomes impossible.
+

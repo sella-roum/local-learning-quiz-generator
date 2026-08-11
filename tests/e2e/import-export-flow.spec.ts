@@ -1,8 +1,11 @@
 import { test, expect } from "@playwright/test";
-import { clearAppIndexedDb, clearQuizzes, seedQuizzes } from "./helpers/indexeddb";
-import { MOCK_QUIZZES, MOCK_EXPORT_JSON } from "./helpers/test-data";
-import path from "path";
-import fs from "fs";
+import {
+  clearAppIndexedDb,
+  clearQuizzes,
+  countQuizzes,
+  seedQuizzes,
+} from "./helpers/indexeddb";
+import { MOCK_QUIZZES } from "./helpers/test-data";
 
 test.describe("Import/Export flow", () => {
   test.beforeEach(async ({ page, baseURL }) => {
@@ -22,17 +25,23 @@ test.describe("Import/Export flow", () => {
     await expect(page.getByTestId("quiz-list-item").first()).toBeVisible({ timeout: 10000 });
 
     // Click "エクスポート" button
-    await page.getByRole("button", { name: "エクスポート" }).click();
+    await page.getByRole("button", { name: "エクスポート", exact: true }).click();
 
     // Wait for export dialog
-    await expect(page.getByText("クイズをエクスポート")).toBeVisible({ timeout: 5000 });
+    const exportDialog = page.getByRole("dialog");
+    await expect(exportDialog).toBeVisible();
+    await expect(
+      exportDialog.getByRole("heading", { name: "クイズをエクスポート" })
+    ).toBeVisible();
 
     // Select all quizzes for export
-    await page.getByRole("button", { name: "全て選択" }).click();
+    await exportDialog.getByRole("button", { name: "全て選択", exact: true }).click();
 
     // Click export button in dialog to trigger download
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "エクスポート" }).last().click();
+    await exportDialog
+      .getByRole("button", { name: "エクスポート", exact: true })
+      .click();
     const download = await downloadPromise;
 
     // Read the downloaded file content
@@ -63,40 +72,45 @@ test.describe("Import/Export flow", () => {
     await expect(page.getByRole("heading", { name: "クイズがありません" })).toBeVisible({ timeout: 10000 });
 
     // Click "インポート" button
-    await page.getByRole("button", { name: "インポート" }).first().click();
+    const openImportButton = page.getByTitle("JSONファイルからクイズをインポート");
+    await expect(openImportButton).toBeVisible();
+    await openImportButton.click();
 
     // Wait for import dialog
-    await expect(page.getByRole("heading", { name: "クイズをインポート" })).toBeVisible({ timeout: 5000 });
+    const importDialog = page.getByRole("dialog");
+    await expect(importDialog).toBeVisible();
+    await expect(
+      importDialog.getByRole("heading", { name: "クイズをインポート" })
+    ).toBeVisible();
 
     // Upload the exported JSON file
-    const importFilePath = path.join(process.cwd(), "tests", "e2e", "fixtures", "e2e-export-test.json");
-    const importFixtureDir = path.dirname(importFilePath);
-    if (!fs.existsSync(importFixtureDir)) {
-      fs.mkdirSync(importFixtureDir, { recursive: true });
-    }
-    fs.writeFileSync(importFilePath, JSON.stringify(MOCK_EXPORT_JSON));
+    const importFileInput = importDialog.getByLabel("JSONファイルを選択", {
+      exact: false,
+    });
+    await importFileInput.setInputFiles({
+      name: "e2e-export-test.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(content),
+    });
 
-    try {
-      // Find the file input in the dialog and set the file
-      const importFileInput = page.getByLabel("ファイルを選択", { exact: false }).first();
-      await importFileInput.setInputFiles(importFilePath);
+    // Wait for the import button to appear (file validated, quizzes shown)
+    const importButton = importDialog.getByRole("button", {
+      name: "インポート",
+      exact: true,
+    });
+    await expect(importButton).toBeVisible();
 
-      // Wait for the import button to appear (file validated, quizzes shown)
-      const importButton = page.getByRole("button", { name: "インポート" }).last();
-      await expect(importButton).toBeVisible({ timeout: 10000 });
+    // Click import to trigger the actual import
+    await importButton.click();
 
-      // Click import to trigger the actual import
-      await importButton.click();
+    // Wait for the database update and dialog close, then quizzes appear
+    await expect
+      .poll(() => countQuizzes(page))
+      .toBe(exportData.quizzes.length);
+    await expect(importDialog).toBeHidden({ timeout: 5000 });
+    await expect(page.getByTestId("quiz-list-item").first()).toBeVisible();
 
-      // Wait for import to complete and dialog to close, then quizzes appear
-      await expect(page.getByTestId("quiz-list-item").first()).toBeVisible({ timeout: 15000 });
-
-      // Verify the imported quiz displays correctly
-      await expect(page.getByText("Playwrightは何に使われるツールですか？")).toBeVisible();
-    } finally {
-      if (fs.existsSync(importFilePath)) {
-        fs.unlinkSync(importFilePath);
-      }
-    }
+    // Verify the imported quiz displays correctly
+    await expect(page.getByText(exportData.quizzes[0].question)).toBeVisible();
   });
 });
