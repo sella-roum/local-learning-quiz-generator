@@ -407,10 +407,11 @@ export default function CreateQuizPage() {
       );
 
       // 重複を除外して既存のgeneratedQuizzesへ追加
-      const { merged, duplicateCount } = mergeUniqueGeneratedQuizzes(
+      const { merged } = mergeUniqueGeneratedQuizzes(
         generatedQuizzes,
         normalizedQuizzes
       );
+      resetQualityWarning();
       setGeneratedQuizzes(merged);
 
       // quizzesToSaveにも重複しないものだけ追加
@@ -457,6 +458,7 @@ export default function CreateQuizPage() {
     lastShortageCount,
     regenerationAttemptCount,
     isRegeneratingMissing,
+    resetQualityWarning,
   ]);
 
   // クイズの選択状態を切り替える
