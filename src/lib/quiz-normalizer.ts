@@ -1,3 +1,5 @@
+import { normalizeCategoryName } from "@/lib/category-management";
+
 export interface NormalizeGeneratedQuizDefaults {
   fileId?: number;
   fileName?: string;
@@ -118,12 +120,14 @@ export function normalizeGeneratedQuiz(
       ? raw.explanation.trim()
       : "解説なし";
 
-  const categoryVal =
+  const rawCategory =
     typeof raw.category === "string" && raw.category.trim() !== ""
-      ? raw.category.trim()
+      ? raw.category
       : defaults?.category && defaults.category.trim() !== ""
-        ? defaults.category.trim()
+        ? defaults.category
         : "一般";
+
+  const categoryVal = normalizeCategoryName(rawCategory) || "一般";
 
   const difficultyVal =
     typeof raw.difficulty === "string" &&

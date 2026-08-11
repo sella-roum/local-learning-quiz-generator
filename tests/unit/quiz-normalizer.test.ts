@@ -132,6 +132,17 @@ describe("normalizeGeneratedQuiz", () => {
     expect(result.quiz?.category).toBe("Geography");
     expect(result.quiz?.difficulty).toBe("hard");
   });
+
+  it("preserves generation metadata from the API response", () => {
+    const result = normalizeGeneratedQuiz({
+      ...validQuiz,
+      generationModel: "fallback-model",
+      fallbackUsed: true,
+    });
+
+    expect(result.quiz?.generationModel).toBe("fallback-model");
+    expect(result.quiz?.fallbackUsed).toBe(true);
+  });
 });
 
 describe("normalizeGeneratedQuizzes", () => {

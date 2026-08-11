@@ -18,6 +18,9 @@ A web application that automatically creates 4-choice quizzes from local text, i
 - **Quiz management**: View, search, filter, edit, and delete quizzes
 - **Quiz play**: Timed quiz sessions with category selection
 - **Learning history**: Session history with stats and per-question results
+- **Weakness review**: Review only incorrectly answered questions from recent completed sessions
+- **Category management**: Rename, merge, and organize uncategorized quizzes
+- **Regenerate missing quizzes**: Regenerate only the shortfall when AI returns fewer valid items than requested
 - **Import/Export**: Quiz data in JSON format
 - **PWA / Offline**: Disabled (see [PWA / Offline support](#pwa--offline-support))
 - **Theme switching**: Light and dark mode
@@ -204,7 +207,7 @@ E2E tests are designed to run without a real Gemini API key.
 - DB-seeded E2E tests use IndexedDB test data and do not call AI API routes.
 - `APP_ACCESS_TOKEN` is not required for local/test E2E because mocked API routes bypass real server-side AI calls.
 - If E2E is run against a production-like build with `APP_ACCESS_TOKEN`, seed the same token into localStorage before API requests.
-- E2E is not part of the default required CI. Use `npm run test:e2e` locally or run the manual GitHub Actions workflow.
+- E2E is separate from the default `npm run check` workflow and runs automatically for pull requests targeting `main`. Use `npm run test:e2e` locally or manually dispatch the GitHub Actions workflow when needed.
 
 ### PWA / Offline support
 

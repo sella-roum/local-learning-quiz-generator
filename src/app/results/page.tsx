@@ -24,10 +24,15 @@ import {
   Clock,
   Calendar,
   BarChart4,
+  RefreshCw,
 } from "lucide-react";
 import Link from "next/link";
 import { formatDistanceToNow } from "date-fns";
 import { ja } from "date-fns/locale";
+import {
+  getIncorrectQuizIdsForSession,
+  createReviewSessionFromQuizIds,
+} from "@/lib/review-session";
 
 export default function ResultsPage() {
   const router = useRouter();
@@ -38,7 +43,9 @@ export default function ResultsPage() {
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [integrityWarning, setIntegrityWarning] = useState<string | null>(null);
+  const [isStartingRetry, setIsStartingRetry] = useState(false);
 
   // セッションIDから結果を取得
   useEffect(() => {
@@ -107,6 +114,31 @@ export default function ResultsPage() {
 
     fetchResults();
   }, [sessionId]);
+
+  const incorrectCount = results.filter((r) => !r.isCorrect).length;
+
+  const handleRetryIncorrect = async () => {
+    if (!sessionId || incorrectCount === 0 || isStartingRetry) return;
+    setIsStartingRetry(true);
+    setRetryError(null);
+    try {
+      const quizIds = await getIncorrectQuizIdsForSession(sessionId);
+      if (quizIds.length === 0) {
+        setRetryError("復習対象のクイズが見つかりませんでした");
+        return;
+      }
+      const newSessionId = await createReviewSessionFromQuizIds({
+        quizIds,
+        shuffle: true,
+      });
+      router.push(`/play/session?sessionId=${newSessionId}&timeLimit=30`);
+    } catch (error) {
+      console.error("復習セッションの開始中にエラーが発生しました:", error);
+      setRetryError("復習セッションの開始中にエラーが発生しました");
+    } finally {
+      setIsStartingRetry(false);
+    }
+  };
 
   if (isLoading) {
     return (
@@ -285,21 +317,32 @@ export default function ResultsPage() {
                   <AlertDescription>{integrityWarning}</AlertDescription>
                 </Alert>
               )}
+              {retryError && (
+                <Alert variant="destructive">
+                  <AlertCircle className="h-4 w-4" />
+                  <AlertTitle>復習開始エラー</AlertTitle>
+                  <AlertDescription>{retryError}</AlertDescription>
+                </Alert>
+              )}
             </div>
           </CardContent>
-          <CardFooter className="flex justify-center gap-4 border-t bg-muted/50 p-4">
-            {/* <Link href="/play">
-              <Button variant="outline" className="w-32">
-                <Home className="mr-2 h-4 w-4" />
-                ホームへ
-              </Button>
-            </Link> */}
+          <CardFooter className="flex flex-wrap justify-center gap-4 border-t bg-muted/50 p-4">
             <Link href="/play">
-              <Button className="w-32">
+              <Button variant="outline" className="w-40">
                 <Play className="mr-2 h-4 w-4" />
                 再挑戦
               </Button>
             </Link>
+            {incorrectCount > 0 && sessionId && (
+              <Button
+                onClick={handleRetryIncorrect}
+                disabled={isStartingRetry}
+                className="w-40"
+              >
+                <RefreshCw className="mr-2 h-4 w-4" />
+                間違えた問題だけ再挑戦
+              </Button>
+            )}
           </CardFooter>
         </Card>
 

@@ -47,6 +47,18 @@ The CI workflow runs on every push and pull request:
 
 E2E tests with Playwright run as a separate job (not part of the main `check` command).
 
+### E2E Test Coverage
+
+The following E2E test files have been added for new features:
+
+- `tests/e2e/review-mode-flow.spec.ts` — Weakness review mode display and interaction
+- `tests/e2e/category-management-flow.spec.ts` — Category list, rename, merge, organize
+- `tests/e2e/regenerate-missing-flow.spec.ts` — Quiz shortage warning and regenerate button
+
+E2E tests use two strategies:
+- **API-mocked tests**: `page.route()` mocks `/api/extract-keywords-summary` and `/api/generate-quiz` (e.g., `quiz-generation-flow.spec.ts`, `regenerate-missing-flow.spec.ts`)
+- **DB-seeded tests**: IndexedDB is seeded directly via `page.evaluate()` without calling any AI APIs (e.g., `review-mode-flow.spec.ts`, `category-management-flow.spec.ts`, `quiz-play-flow.spec.ts`)
+
 ### Pre-merge Checklist
 
 - [ ] `npm ci` passes
@@ -129,4 +141,4 @@ E2E tests are split into two categories:
 - E2E tests do not require `APP_ACCESS_TOKEN`.
 - Mocked API routes bypass server-side AI calls, so no token is needed even in development.
 - If E2E is run against a production build with `APP_ACCESS_TOKEN` set, the same token must be seeded into localStorage before API requests.
-- E2E is not part of the default required CI (`npm run check`). Use `workflow_dispatch` on the E2E GitHub Actions workflow or run locally with `npm run test:e2e`.
+- E2E is separate from the default `npm run check` workflow and runs automatically for pull requests targeting `main`. Use `workflow_dispatch` on the E2E GitHub Actions workflow for a manual run or run locally with `npm run test:e2e`.

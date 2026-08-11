@@ -1,0 +1,1 @@
+export const MAX_REGENERATION_ATTEMPTS = 2;
