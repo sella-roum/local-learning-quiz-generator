@@ -414,17 +414,14 @@ export default function CreateQuizPage() {
         }
       );
 
-      const additionalQuizzes = trimQuizzesToCount(
-        normalizedQuizzes,
-        shortage
-      );
-
-      // 重複を除外して既存のgeneratedQuizzesへ追加
-      const { merged: mergedGenerated } = mergeUniqueGeneratedQuizzes(
+      // 既存クイズとの重複を除外して、今回追加できる候補だけを抽出
+      const { merged: candidateMerged } = mergeUniqueGeneratedQuizzes(
         generatedQuizzes,
-        additionalQuizzes
+        normalizedQuizzes
       );
-      const newlyAdded = mergedGenerated.slice(generatedQuizzes.length);
+      const uniqueAdditions = candidateMerged.slice(generatedQuizzes.length);
+      const newlyAdded = trimQuizzesToCount(uniqueAdditions, shortage);
+      const mergedGenerated = [...generatedQuizzes, ...newlyAdded];
       resetQualityWarning();
       setGeneratedQuizzes(mergedGenerated);
 

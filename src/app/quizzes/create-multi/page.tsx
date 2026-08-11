@@ -454,8 +454,17 @@ export default function CreateMultiQuizPage() {
           }
         );
 
-        const trimmed = trimQuizzesToCount(normalizedQuizzes, quizCountForFile);
-        newQuizzes = [...newQuizzes, ...trimmed];
+        const existingForDedupe = [...generatedQuizzes, ...newQuizzes];
+        const { merged: candidateMerged } = mergeUniqueGeneratedQuizzes(
+          existingForDedupe,
+          normalizedQuizzes
+        );
+        const uniqueForFile = candidateMerged.slice(existingForDedupe.length);
+        const limitedForFile = trimQuizzesToCount(
+          uniqueForFile,
+          quizCountForFile
+        );
+        newQuizzes = [...newQuizzes, ...limitedForFile];
       }
 
       newQuizzes = trimQuizzesToCount(newQuizzes, shortage);

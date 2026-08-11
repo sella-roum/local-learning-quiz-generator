@@ -98,9 +98,14 @@ test.describe("Regenerate missing quizzes flow", () => {
       },
     };
 
+    const requestedCounts: number[] = [];
     let generateCallCount = 0;
 
     await page.route("**/api/generate-quiz", async (route) => {
+      const body = route.request().postDataJSON() as {
+        options?: { count?: number };
+      };
+      requestedCounts.push(body.options?.count ?? -1);
       generateCallCount++;
       const response =
         generateCallCount === 1
@@ -131,9 +136,9 @@ test.describe("Regenerate missing quizzes flow", () => {
     await page.goto(`/quizzes/create?fileId=${fileId}`);
     await page.waitForLoadState("networkidle");
 
-    // Set count to 5 so the shortage trim includes both duplicate A and new C.
+    // Set count to 3 so the regeneration shortage is one quiz.
     await page.getByRole("combobox", { name: "生成数" }).click();
-    await page.getByRole("option", { name: "5問" }).click();
+    await page.getByRole("option", { name: "3問" }).click();
 
     // First generation returns A and B.
     await page.getByTestId("generate-quiz-button").click();
@@ -151,7 +156,7 @@ test.describe("Regenerate missing quizzes flow", () => {
 
     // After regeneration, A is deduplicated and C is added.
     await expect(page.getByText(/生成されたクイズ \(3問/)).toBeVisible();
-    await expect(page.getByText("クイズ不足")).toBeVisible();
+    await expect.poll(() => requestedCounts).toEqual([3, 1]);
 
     // Save quizzes
     await page.getByTestId("save-generated-quizzes-button").click();
@@ -378,6 +383,7 @@ test.describe("Regenerate missing quizzes flow", () => {
       {
         data: {
           quizzes: [
+            makeValidMockQuiz("multi-a-initial-duplicate", "multi A initial question"),
             makeValidMockQuiz("multi-a-regen-1", "multi A regeneration question 1"),
             makeValidMockQuiz("multi-a-regen-2", "multi A regeneration question 2"),
           ],
