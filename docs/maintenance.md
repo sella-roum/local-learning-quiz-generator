@@ -141,4 +141,4 @@ E2E tests are split into two categories:
 - E2E tests do not require `APP_ACCESS_TOKEN`.
 - Mocked API routes bypass server-side AI calls, so no token is needed even in development.
 - If E2E is run against a production build with `APP_ACCESS_TOKEN` set, the same token must be seeded into localStorage before API requests.
-- E2E is not part of the default required CI (`npm run check`). Use `workflow_dispatch` on the E2E GitHub Actions workflow or run locally with `npm run test:e2e`.
+- E2E is separate from the default `npm run check` workflow and runs automatically for pull requests targeting `main`. Use `workflow_dispatch` on the E2E GitHub Actions workflow for a manual run or run locally with `npm run test:e2e`.

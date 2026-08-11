@@ -207,7 +207,7 @@ E2E tests are designed to run without a real Gemini API key.
 - DB-seeded E2E tests use IndexedDB test data and do not call AI API routes.
 - `APP_ACCESS_TOKEN` is not required for local/test E2E because mocked API routes bypass real server-side AI calls.
 - If E2E is run against a production-like build with `APP_ACCESS_TOKEN`, seed the same token into localStorage before API requests.
-- E2E is not part of the default required CI. Use `npm run test:e2e` locally or run the manual GitHub Actions workflow.
+- E2E is separate from the default `npm run check` workflow and runs automatically for pull requests targeting `main`. Use `npm run test:e2e` locally or manually dispatch the GitHub Actions workflow when needed.
 
 ### PWA / Offline support
 
