@@ -1,5 +1,18 @@
 import { test, expect } from "@playwright/test";
 
+function isHydrationMismatch(message: string): boolean {
+  const normalizedMessage = message.replace(/\s+/g, " ").trim();
+
+  return (
+    /hydration failed/i.test(normalizedMessage) ||
+    /hydration mismatch/i.test(normalizedMessage) ||
+    /a tree hydrated.*server rendered html.*didn't match/i.test(
+      normalizedMessage,
+    ) ||
+    /server rendered html.*didn't match.*client/i.test(normalizedMessage)
+  );
+}
+
 test.describe("Theme hydration", () => {
   test("renders the system dark theme without hydration errors", async ({
     page,
@@ -9,14 +22,14 @@ test.describe("Theme hydration", () => {
     page.on("console", (message) => {
       if (
         message.type() === "error" &&
-        /Hydration failed|hydration mismatch/i.test(message.text())
+        isHydrationMismatch(message.text())
       ) {
         hydrationErrors.push(message.text());
       }
     });
 
     page.on("pageerror", (error) => {
-      if (/Hydration failed|hydration mismatch/i.test(error.message)) {
+      if (isHydrationMismatch(error.message)) {
         hydrationErrors.push(error.message);
       }
     });
