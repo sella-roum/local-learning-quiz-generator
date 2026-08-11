@@ -36,6 +36,7 @@ import {
   normalizeGeneratedQuiz,
 } from "@/lib/quiz-normalizer";
 import { shouldWarnBeforeGeneration } from "@/lib/file-analysis";
+import { trimQuizzesToCount } from "@/lib/quiz-generation";
 import { checkQuizQuality } from "@/lib/quiz-quality";
 import { PROMPT_VERSIONS } from "@/lib/prompt-versions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -208,8 +209,12 @@ export default function CreateQuizPage() {
       });
 
       const totalRejected = genResult.rejectedCount + localRejectedCount;
+      const limitedQuizzes = trimQuizzesToCount(
+        normalizedQuizzes,
+        generationOptions.count
+      );
 
-      if (normalizedQuizzes.length === 0) {
+      if (limitedQuizzes.length === 0) {
         setError(
           "保存可能なクイズが生成されませんでした。条件を変えて再生成してください。"
         );
@@ -223,17 +228,17 @@ export default function CreateQuizPage() {
         );
       }
 
-      setGeneratedQuizzes(normalizedQuizzes);
-      setQuizzesToSave(normalizedQuizzes);
+      setGeneratedQuizzes(limitedQuizzes);
+      setQuizzesToSave(limitedQuizzes);
 
-      if (normalizedQuizzes.length > 0) {
+      if (limitedQuizzes.length > 0) {
         setCurrentQuizIndex(0);
         setEditedQuiz({
-          category: normalizedQuizzes[0].category || effectiveCategory,
-          question: normalizedQuizzes[0].question,
-          options: [...normalizedQuizzes[0].options],
-          correctOptionIndex: normalizedQuizzes[0].correctOptionIndex,
-          explanation: normalizedQuizzes[0].explanation || "",
+          category: limitedQuizzes[0].category || effectiveCategory,
+          question: limitedQuizzes[0].question,
+          options: [...limitedQuizzes[0].options],
+          correctOptionIndex: limitedQuizzes[0].correctOptionIndex,
+          explanation: limitedQuizzes[0].explanation || "",
         });
         setActiveTab("review");
       }
@@ -409,10 +414,15 @@ export default function CreateQuizPage() {
         }
       );
 
+      const additionalQuizzes = trimQuizzesToCount(
+        normalizedQuizzes,
+        shortage
+      );
+
       // 重複を除外して既存のgeneratedQuizzesへ追加
       const { merged: mergedGenerated } = mergeUniqueGeneratedQuizzes(
         generatedQuizzes,
-        normalizedQuizzes
+        additionalQuizzes
       );
       const newlyAdded = mergedGenerated.slice(generatedQuizzes.length);
       resetQualityWarning();
