@@ -139,4 +139,29 @@ describe("mergeUniqueGeneratedQuizzes", () => {
     expect(existing).toEqual(existingCopy);
     expect(incoming).toEqual(incomingCopy);
   });
+
+  it("keeps a deselected duplicate out of the save list after regeneration", () => {
+    const generated = [
+      { question: "A", options: ["A1", "A2", "A3", "A4"], correctOptionIndex: 0 },
+      { question: "B", options: ["B1", "B2", "B3", "B4"], correctOptionIndex: 0 },
+    ];
+    const selectedForSave = [generated[1]];
+    const incoming = [
+      { question: "A", options: ["A1", "A2", "A3", "A4"], correctOptionIndex: 0 },
+      { question: "C", options: ["C1", "C2", "C3", "C4"], correctOptionIndex: 0 },
+    ];
+
+    const { merged: mergedGenerated } = mergeUniqueGeneratedQuizzes(
+      generated,
+      incoming
+    );
+    const newlyAdded = mergedGenerated.slice(generated.length);
+    const { merged: mergedSave } = mergeUniqueGeneratedQuizzes(
+      selectedForSave,
+      newlyAdded
+    );
+
+    expect(mergedGenerated.map((quiz) => quiz.question)).toEqual(["A", "B", "C"]);
+    expect(mergedSave.map((quiz) => quiz.question)).toEqual(["B", "C"]);
+  });
 });

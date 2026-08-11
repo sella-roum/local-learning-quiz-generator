@@ -253,6 +253,7 @@ export default function PlayPage() {
       // すべてのセッションを削除
       await db.sessions.clear();
 
+      setReviewQuizIds([]);
       setIsDeleteHistoryDialogOpen(false);
     } catch (error) {
       console.error("履歴の一括削除中にエラーが発生しました:", error);

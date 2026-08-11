@@ -91,7 +91,6 @@ export default function CreateQuizPage() {
   const [analysisWarningConfirmed, setAnalysisWarningConfirmed] = useState(false);
   const [regenerationAttemptCount, setRegenerationAttemptCount] = useState(0);
   const [isRegeneratingMissing, setIsRegeneratingMissing] = useState(false);
-  const [lastShortageCount, setLastShortageCount] = useState(0);
 
   const {
     qualityWarning,
@@ -139,8 +138,10 @@ export default function CreateQuizPage() {
     resetQualityWarning();
     setGeneratedQuizzes([]);
     setQuizzesToSave([]);
+    setEditMode(false);
+    setEditingQuizIndex(null);
+    setCurrentQuizIndex(0);
     setRegenerationAttemptCount(0);
-    setLastShortageCount(0);
 
     try {
       // クイズを生成
@@ -191,6 +192,8 @@ export default function CreateQuizPage() {
         ...quiz,
         fileId: file.id,
         fileName: file.name,
+        generationModel: genResult.modelId,
+        fallbackUsed: genResult.fallbackUsed,
       }));
 
       // 正規化: options を string[] に統一し、不正なデータを除外
@@ -235,9 +238,6 @@ export default function CreateQuizPage() {
         setActiveTab("review");
       }
 
-      if (normalizedQuizzes.length < generationOptions.count) {
-        setLastShortageCount(generationOptions.count - normalizedQuizzes.length);
-      }
     } catch (error) {
       console.error("クイズ生成中にエラーが発生しました:", error);
       if (getErrorCode(error) === "UNAUTHORIZED") {
@@ -327,7 +327,7 @@ export default function CreateQuizPage() {
         createdAt: new Date(),
         updatedAt: new Date(),
         sourceFileName: file?.name,
-        generationModel: generationResult?.modelId,
+        generationModel: quiz.generationModel,
         generationPromptVersion: PROMPT_VERSIONS.quizGeneration,
         generationOptions: {
           difficulty: generationOptions.difficulty,
@@ -335,7 +335,7 @@ export default function CreateQuizPage() {
         },
         generatedAt: new Date(),
         generationSource: "single-file" as const,
-        fallbackUsed: generationResult?.fallbackUsed,
+        fallbackUsed: quiz.fallbackUsed,
       }));
 
       await db.quizzes.bulkAdd(quizzes as Quiz[]);
@@ -346,16 +346,17 @@ export default function CreateQuizPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [quizzesToSave, generationOptions.category, generationOptions.difficulty, generationOptions.count, newCategory, confirmOrBlockByQuality, router, file, generationResult]);
+  }, [quizzesToSave, generationOptions.category, generationOptions.difficulty, generationOptions.count, newCategory, confirmOrBlockByQuality, router, file]);
 
   // 不足分追加生成
   const handleRegenerateMissing = useCallback(async () => {
     if (!file || isRegeneratingMissing) return;
     if (regenerationAttemptCount >= MAX_REGENERATION_ATTEMPTS) return;
 
-    const shortage = lastShortageCount > 0
-      ? lastShortageCount
-      : Math.max(0, generationOptions.count - generatedQuizzes.length);
+    const shortage = Math.max(
+      0,
+      generationOptions.count - generatedQuizzes.length
+    );
     if (shortage <= 0) return;
 
     setIsRegeneratingMissing(true);
@@ -394,6 +395,8 @@ export default function CreateQuizPage() {
         ...quiz,
         fileId: file.id,
         fileName: file.name,
+        generationModel: genResult.modelId,
+        fallbackUsed: genResult.fallbackUsed,
       }));
 
       const { quizzes: normalizedQuizzes } = normalizeGeneratedQuizzes(
@@ -407,29 +410,29 @@ export default function CreateQuizPage() {
       );
 
       // 重複を除外して既存のgeneratedQuizzesへ追加
-      const { merged } = mergeUniqueGeneratedQuizzes(
+      const { merged: mergedGenerated } = mergeUniqueGeneratedQuizzes(
         generatedQuizzes,
         normalizedQuizzes
       );
+      const newlyAdded = mergedGenerated.slice(generatedQuizzes.length);
       resetQualityWarning();
-      setGeneratedQuizzes(merged);
+      setGeneratedQuizzes(mergedGenerated);
 
-      // quizzesToSaveにも重複しないものだけ追加
+      // generatedQuizzesへ実際に追加されたものだけを保存対象へ追加
       const { merged: mergedSave } = mergeUniqueGeneratedQuizzes(
         quizzesToSave,
-        normalizedQuizzes
+        newlyAdded
       );
       setQuizzesToSave(mergedSave);
 
       setRegenerationAttemptCount((prev) => prev + 1);
 
-      const newShortage = Math.max(0, generationOptions.count - merged.length);
-      setLastShortageCount(newShortage);
+      const newShortage = Math.max(0, generationOptions.count - mergedGenerated.length);
 
       if (newShortage > 0) {
         if (regenerationAttemptCount + 1 >= MAX_REGENERATION_ATTEMPTS) {
           setError(
-              `追加生成は${MAX_REGENERATION_ATTEMPTS}回まで実行しました。保存可能な${merged.length}問で続行できます。`
+              `追加生成は${MAX_REGENERATION_ATTEMPTS}回まで実行しました。保存可能な${mergedGenerated.length}問で続行できます。`
           );
         } else {
           setError(
@@ -455,7 +458,6 @@ export default function CreateQuizPage() {
     newCategory,
     generatedQuizzes,
     quizzesToSave,
-    lastShortageCount,
     regenerationAttemptCount,
     isRegeneratingMissing,
     resetQualityWarning,

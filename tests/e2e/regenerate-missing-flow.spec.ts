@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { clearAppIndexedDb, seedFile } from "./helpers/indexeddb";
+import { clearAppIndexedDb, getQuizzes, seedFile } from "./helpers/indexeddb";
 import {
   MOCK_SHORT_GENERATE_QUIZ_RESPONSE,
   MOCK_GENERATE_MISSING_QUIZ_RESPONSE,
@@ -7,9 +7,10 @@ import {
 } from "./helpers/test-data";
 
 test.describe("Regenerate missing quizzes flow", () => {
-  test("generates, shows shortage, regenerates missing quizzes to reach target, and saves", async ({
+  test("does not re-add a deselected duplicate and preserves regeneration metadata", async ({
     page,
   }) => {
+    await page.goto("/");
     await clearAppIndexedDb(page);
 
     const fileId = await seedFile(page, {
@@ -25,15 +26,73 @@ test.describe("Regenerate missing quizzes flow", () => {
       size: MOCK_TEXT_FILE_CONTENT.length,
     });
 
-    // Counter to control which mock response to use: first call returns 1 quiz, second returns 4 more
+    const initialResponse = {
+      data: {
+        quizzes: [
+          {
+            id: "initial-a",
+            question: "What is the first generated question?",
+            options: ["Answer A one", "Answer A two", "Answer A three", "Answer A four"],
+            correctOptionIndex: 0,
+            explanation: "This is the initial explanation for question A.",
+            category: "E2E",
+            difficulty: "medium",
+          },
+          {
+            id: "initial-b",
+            question: "What is the second generated question?",
+            options: ["Answer B one", "Answer B two", "Answer B three", "Answer B four"],
+            correctOptionIndex: 0,
+            explanation: "This is the initial explanation for question B.",
+            category: "E2E",
+            difficulty: "medium",
+          },
+        ],
+      },
+      meta: {
+        modelId: "initial-model",
+        fallbackUsed: false,
+        rejectedCount: 0,
+      },
+    };
+    const regenerationResponse = {
+      data: {
+        quizzes: [
+          {
+            id: "regenerated-a",
+            question: "What is the first generated question?",
+            options: ["Answer A one", "Answer A two", "Answer A three", "Answer A four"],
+            correctOptionIndex: 0,
+            explanation: "This is the duplicate explanation for question A.",
+            category: "E2E",
+            difficulty: "medium",
+          },
+          {
+            id: "regenerated-c",
+            question: "What is the new generated question?",
+            options: ["Answer C one", "Answer C two", "Answer C three", "Answer C four"],
+            correctOptionIndex: 0,
+            explanation: "This is the regeneration explanation for question C.",
+            category: "E2E",
+            difficulty: "medium",
+          },
+        ],
+      },
+      meta: {
+        modelId: "fallback-model",
+        fallbackUsed: true,
+        rejectedCount: 0,
+      },
+    };
+
     let generateCallCount = 0;
 
     await page.route("**/api/generate-quiz", async (route) => {
       generateCallCount++;
       const response =
         generateCallCount === 1
-          ? MOCK_SHORT_GENERATE_QUIZ_RESPONSE
-          : MOCK_GENERATE_MISSING_QUIZ_RESPONSE;
+          ? initialResponse
+          : regenerationResponse;
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -59,29 +118,200 @@ test.describe("Regenerate missing quizzes flow", () => {
     await page.goto(`/quizzes/create?fileId=${fileId}`);
     await page.waitForLoadState("networkidle");
 
-    // Set count to 5
+    // Set count to 3 so the second response contains one new quiz after deduplication.
     await page.getByRole("combobox").filter({ hasText: "生成数を選択" }).click();
-    await page.getByRole("option", { name: "5問" }).click();
+    await page.getByRole("option", { name: "3問" }).click();
 
-    // First generation: only 1 quiz returned, shortage of 4
+    // First generation returns A and B.
     await page.getByTestId("generate-quiz-button").click();
     await page.waitForLoadState("networkidle");
 
     await expect(page.getByText("クイズ不足")).toBeVisible();
     await expect(page.getByText("不足分だけ追加生成")).toBeVisible();
 
-    // Click the add-generation button (second API call returns 4 quizzes)
+    // Remove A from the save list before regeneration.
+    await page.getByRole("checkbox").first().uncheck();
+
+    // The second response contains duplicate A and new C.
     await page.getByRole("button", { name: "不足分だけ追加生成" }).click();
     await page.waitForLoadState("networkidle");
 
-    // After regeneration, shortage should be resolved
-    await expect(page.getByText(/^5問/)).toBeVisible();
+    // After regeneration, A is deduplicated and C is added.
+    await expect(page.getByText(/生成されたクイズ \(3問/)).toBeVisible();
     await expect(page.getByText("クイズ不足")).not.toBeVisible();
 
     // Save quizzes
-    await page.getByRole("button", { name: "全て保存" }).click();
+    await page.getByTestId("save-generated-quizzes-button").click();
     await page.waitForLoadState("networkidle");
-    await expect(page.getByText("クイズを保存しました")).toBeVisible();
+
+    const savedQuizzes = await getQuizzes(page);
+    expect(savedQuizzes.map((quiz) => quiz.question)).toEqual([
+      "What is the second generated question?",
+      "What is the new generated question?",
+    ]);
+    expect(savedQuizzes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          question: "What is the second generated question?",
+          generationModel: "initial-model",
+          fallbackUsed: false,
+        }),
+        expect.objectContaining({
+          question: "What is the new generated question?",
+          generationModel: "fallback-model",
+          fallbackUsed: true,
+        }),
+      ])
+    );
+  });
+
+  test("uses the current requested count after changing generation options", async ({ page }) => {
+    await page.goto("/");
+    await clearAppIndexedDb(page);
+
+    const fileId = await seedFile(page, {
+      id: 3,
+      name: "count-change.txt",
+      type: "text/plain",
+      blob: new Blob([MOCK_TEXT_FILE_CONTENT], { type: "text/plain" }),
+      extractedText: MOCK_TEXT_FILE_CONTENT,
+      keywords: ["Test"],
+      summary: "Test summary",
+      structure: "Test structure",
+      uploadedAt: new Date(),
+      size: MOCK_TEXT_FILE_CONTENT.length,
+    });
+    const requestedCounts: number[] = [];
+
+    await page.route("**/api/generate-quiz", async (route) => {
+      const body = route.request().postDataJSON() as {
+        options?: { count?: number };
+      };
+      requestedCounts.push(body.options?.count ?? -1);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            quizzes: [
+              {
+                id: `count-change-${requestedCounts.length}`,
+                question: `Question returned for call ${requestedCounts.length}`,
+                options: ["Option one", "Option two", "Option three", "Option four"],
+                correctOptionIndex: 0,
+                explanation: "A sufficiently detailed explanation for this test.",
+                category: "E2E",
+                difficulty: "medium",
+              },
+              ...(requestedCounts.length === 1
+                ? [
+                    {
+                      id: "count-change-second",
+                      question: "Second question returned for the initial call",
+                      options: ["Choice one", "Choice two", "Choice three", "Choice four"],
+                      correctOptionIndex: 0,
+                      explanation: "Another sufficiently detailed explanation for this test.",
+                      category: "E2E",
+                      difficulty: "medium",
+                    },
+                  ]
+                : []),
+            ],
+          },
+          meta: { modelId: "count-test-model", fallbackUsed: false, rejectedCount: 0 },
+        }),
+      });
+    });
+    await page.route("**/api/extract-keywords-summary", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: { keywords: ["Test"], summary: "Test", structure: "Test" },
+          meta: { modelId: "e2e-mock", fallbackUsed: false, elapsedMs: 1 },
+        }),
+      });
+    });
+
+    await page.goto(`/quizzes/create?fileId=${fileId}`);
+    await page.waitForLoadState("networkidle");
+
+    await page.getByTestId("generate-quiz-button").click();
+    await expect(page.getByText("不足分だけ追加生成")).toBeVisible();
+
+    await page.getByRole("tab", { name: "生成オプション" }).click();
+    await page.getByRole("combobox").filter({ hasText: "生成数を選択" }).click();
+    await page.getByRole("option", { name: "10問" }).click();
+    await page.getByRole("tab", { name: "クイズ確認・編集" }).click();
+
+    await page.getByRole("button", { name: /不足分だけ追加生成/ }).click();
+    await expect.poll(() => requestedCounts).toEqual([5, 8]);
+  });
+
+  test("resets edit mode when a new full generation starts", async ({ page }) => {
+    await page.goto("/");
+    await clearAppIndexedDb(page);
+
+    const fileId = await seedFile(page, {
+      id: 4,
+      name: "edit-reset.txt",
+      type: "text/plain",
+      blob: new Blob([MOCK_TEXT_FILE_CONTENT], { type: "text/plain" }),
+      extractedText: MOCK_TEXT_FILE_CONTENT,
+      keywords: ["Test"],
+      summary: "Test summary",
+      structure: "Test structure",
+      uploadedAt: new Date(),
+      size: MOCK_TEXT_FILE_CONTENT.length,
+    });
+    let generateCallCount = 0;
+
+    await page.route("**/api/generate-quiz", async (route) => {
+      generateCallCount++;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: {
+            quizzes: [
+              {
+                id: `edit-reset-${generateCallCount}`,
+                question: `Question from generation ${generateCallCount}`,
+                options: ["Option one", "Option two", "Option three", "Option four"],
+                correctOptionIndex: 0,
+                explanation: "A sufficiently detailed explanation for this test.",
+                category: "E2E",
+                difficulty: "medium",
+              },
+            ],
+          },
+          meta: { modelId: "edit-reset-model", fallbackUsed: false, rejectedCount: 0 },
+        }),
+      });
+    });
+    await page.route("**/api/extract-keywords-summary", async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          data: { keywords: ["Test"], summary: "Test", structure: "Test" },
+          meta: { modelId: "e2e-mock", fallbackUsed: false, elapsedMs: 1 },
+        }),
+      });
+    });
+
+    await page.goto(`/quizzes/create?fileId=${fileId}`);
+    await page.waitForLoadState("networkidle");
+    await page.getByTestId("generate-quiz-button").click();
+    await expect(page.getByText("生成されたクイズ")).toBeVisible();
+
+    await page.getByRole("button", { name: "編集" }).first().click();
+    await expect(page.getByText("クイズ編集")).toBeVisible();
+    await page.getByRole("tab", { name: "生成オプション" }).click();
+    await page.getByTestId("generate-quiz-button").click();
+
+    await expect(page.getByText("生成されたクイズ")).toBeVisible();
+    await expect(page.getByText("クイズ編集")).not.toBeVisible();
   });
 
   test("shows max attempts reached after second regeneration", async ({ page }) => {
