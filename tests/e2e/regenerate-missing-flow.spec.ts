@@ -1,10 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { clearAppIndexedDb, getQuizzes, seedFile } from "./helpers/indexeddb";
-import {
-  MOCK_SHORT_GENERATE_QUIZ_RESPONSE,
-  MOCK_GENERATE_MISSING_QUIZ_RESPONSE,
-  MOCK_TEXT_FILE_CONTENT,
-} from "./helpers/test-data";
+import { MOCK_TEXT_FILE_CONTENT } from "./helpers/test-data";
 
 test.describe("Regenerate missing quizzes flow", () => {
   test("does not re-add a deselected duplicate and preserves regeneration metadata", async ({
@@ -119,7 +115,7 @@ test.describe("Regenerate missing quizzes flow", () => {
     await page.waitForLoadState("networkidle");
 
     // Set count to 3 so the second response contains one new quiz after deduplication.
-    await page.getByRole("combobox").filter({ hasText: "生成数を選択" }).click();
+    await page.getByRole("combobox", { name: "生成数" }).click();
     await page.getByRole("option", { name: "3問" }).click();
 
     // First generation returns A and B.
@@ -240,7 +236,7 @@ test.describe("Regenerate missing quizzes flow", () => {
     await expect(page.getByText("不足分だけ追加生成")).toBeVisible();
 
     await page.getByRole("tab", { name: "生成オプション" }).click();
-    await page.getByRole("combobox").filter({ hasText: "生成数を選択" }).click();
+    await page.getByRole("combobox", { name: "生成数" }).click();
     await page.getByRole("option", { name: "10問" }).click();
     await page.getByRole("tab", { name: "クイズ確認・編集" }).click();
 
@@ -315,37 +311,30 @@ test.describe("Regenerate missing quizzes flow", () => {
   });
 
   test("shows max attempts reached after second regeneration", async ({ page }) => {
+    await page.goto("/");
     await clearAppIndexedDb(page);
 
-    // We need to seed a file and simulate 2 regenerations without reaching the target
-    // First generation: returns 2 quizzes (target 5, shortage 3)
-    // Second generation: fails with error/empty
-    // Third attempt: should show max attempts message
-
-    const emptyResponse = {
-      data: { quizzes: [] },
-      meta: { modelId: "e2e-mock-model", fallbackUsed: false, rejectedCount: 0, elapsedMs: 1 },
-    };
-
+    // Simulate 2 regenerations without reaching the target.
+    // The third call returns duplicates so the regeneration attempt is counted.
     const twoQuizResponse = {
       data: {
         quizzes: [
           {
             id: "mock-quiz-a",
-            question: "質問A",
+            question: "What is the answer to question A?",
             options: ["選択肢1", "選択肢2", "選択肢3", "選択肢4"],
             correctOptionIndex: 0,
-            explanation: "解説A",
+            explanation: "This is a detailed explanation for question A.",
             category: "E2E",
             difficulty: "medium",
             keyword: "KeywordA",
           },
           {
             id: "mock-quiz-b",
-            question: "質問B",
+            question: "What is the answer to question B?",
             options: ["選択肢1", "選択肢2", "選択肢3", "選択肢4"],
             correctOptionIndex: 0,
-            explanation: "解説B",
+            explanation: "This is a detailed explanation for question B.",
             category: "E2E",
             difficulty: "medium",
             keyword: "KeywordB",
@@ -354,13 +343,36 @@ test.describe("Regenerate missing quizzes flow", () => {
       },
       meta: { modelId: "e2e-mock-model", fallbackUsed: false, rejectedCount: 0, elapsedMs: 1 },
     };
+    const additionalQuizResponse = {
+      ...twoQuizResponse,
+      data: {
+        quizzes: [
+          {
+            ...twoQuizResponse.data.quizzes[0],
+            id: "mock-quiz-c",
+            question: "What is the answer to question C?",
+            explanation: "This is a detailed explanation for question C.",
+          },
+          {
+            ...twoQuizResponse.data.quizzes[1],
+            id: "mock-quiz-d",
+            question: "What is the answer to question D?",
+            explanation: "This is a detailed explanation for question D.",
+          },
+        ],
+      },
+    };
 
     let callCount = 0;
-
     await page.route("**/api/generate-quiz", async (route) => {
       callCount++;
-      const body =
-        callCount <= 2 ? JSON.stringify(twoQuizResponse) : JSON.stringify(emptyResponse);
+      const response =
+        callCount === 1
+          ? twoQuizResponse
+          : callCount === 2
+            ? additionalQuizResponse
+            : twoQuizResponse;
+      const body = JSON.stringify(response);
       await route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -395,7 +407,7 @@ test.describe("Regenerate missing quizzes flow", () => {
     await page.goto(`/quizzes/create?fileId=${fileId}`);
     await page.waitForLoadState("networkidle");
 
-    await page.getByRole("combobox").filter({ hasText: "生成数を選択" }).click();
+    await page.getByRole("combobox", { name: "生成数" }).click();
     await page.getByRole("option", { name: "5問" }).click();
 
     // First generation: 2 quizzes (shortage 3)
@@ -412,12 +424,15 @@ test.describe("Regenerate missing quizzes flow", () => {
     await page.getByRole("button", { name: "不足分だけ追加生成" }).click();
     await page.waitForLoadState("networkidle");
 
-    await expect(page.getByText(/追加生成は2回まで実行しました/)).toBeVisible();
+    await expect(
+      page.getByText(/追加生成は2回まで実行しました/).first()
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "不足分だけ追加生成" })).not.toBeVisible();
 
     // Save should still work with the 4 quizzes we have
-    await page.getByRole("button", { name: "保存可能な4問で保存" }).click();
+    await page.getByTestId("save-generated-quizzes-button").click();
     await page.waitForLoadState("networkidle");
-    await expect(page.getByText("クイズを保存しました")).toBeVisible();
+    await expect(page).toHaveURL(/\/quizzes/);
+    await expect.poll(async () => (await getQuizzes(page)).length).toBe(4);
   });
 });

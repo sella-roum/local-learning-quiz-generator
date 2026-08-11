@@ -4,6 +4,7 @@ import { MOCK_MULTI_CATEGORY_QUIZZES } from "./helpers/test-data";
 
 test.describe("Category management flow", () => {
   test("displays category list with counts", async ({ page }) => {
+    await page.goto("/");
     await clearAppIndexedDb(page);
     await seedQuizzes(page, MOCK_MULTI_CATEGORY_QUIZZES);
 
@@ -13,10 +14,11 @@ test.describe("Category management flow", () => {
     await expect(page.getByText("カテゴリ一覧")).toBeVisible();
     await expect(page.getByText("Science")).toBeVisible();
     await expect(page.getByText("Math")).toBeVisible();
-    await expect(page.getByText("未分類")).toBeVisible();
+    await expect(page.getByText("未分類", { exact: true }).first()).toBeVisible();
   });
 
   test("renames a category", async ({ page }) => {
+    await page.goto("/");
     await clearAppIndexedDb(page);
     await seedQuizzes(page, MOCK_MULTI_CATEGORY_QUIZZES);
 
@@ -39,10 +41,11 @@ test.describe("Category management flow", () => {
     // Verify quizzes page reflects change
     await page.goto("/quizzes");
     await page.waitForLoadState("networkidle");
-    await expect(page.getByText("Biology")).toBeVisible();
+    await expect(page.getByText("Biology", { exact: true }).first()).toBeVisible();
   });
 
   test("merges categories", async ({ page }) => {
+    await page.goto("/");
     await clearAppIndexedDb(page);
     await seedQuizzes(page, MOCK_MULTI_CATEGORY_QUIZZES);
 
@@ -64,6 +67,7 @@ test.describe("Category management flow", () => {
   });
 
   test("organizes uncategorized quizzes", async ({ page }) => {
+    await page.goto("/");
     await clearAppIndexedDb(page);
     await seedQuizzes(page, MOCK_MULTI_CATEGORY_QUIZZES);
 
