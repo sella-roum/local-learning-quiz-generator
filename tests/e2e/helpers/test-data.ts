@@ -287,20 +287,3 @@ export const MOCK_SHORT_GENERATE_QUIZ_RESPONSE = {
     elapsedMs: 1,
   },
 };
-
-export const MOCK_EXPORT_JSON = {
-  version: "1.0",
-  exportedAt: "2026-01-01T00:00:00.000Z",
-  quizzes: [
-    {
-      category: "E2E",
-      question: "Playwrightは何に使われるツールですか？",
-      options: ["ブラウザテスト自動化", "画像編集", "データベース管理", "メール送信"],
-      correctOptionIndex: 0,
-      explanation: "Playwrightはブラウザテスト自動化のためのツールです。",
-      generatedAt: "2026-01-01T00:00:00.000Z",
-      generationModel: "e2e-mock-model",
-      generationSource: "manual",
-    },
-  ],
-};
