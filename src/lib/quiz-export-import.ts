@@ -176,6 +176,7 @@ export function validateImportedJson(jsonString: string): {
       if (
         quiz.correctOptionIndex === undefined ||
         typeof quiz.correctOptionIndex !== "number" ||
+        !Number.isInteger(quiz.correctOptionIndex) ||
         quiz.correctOptionIndex < 0 ||
         quiz.correctOptionIndex >= quiz.options.length
       ) {
