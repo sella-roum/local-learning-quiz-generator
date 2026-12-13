@@ -75,6 +75,21 @@ describe("validateImportedJson", () => {
     expect(result.valid).toBe(true);
   });
 
+  it.each([0, 1, 2, 3])("preserves valid answer index %i", (correctOptionIndex) => {
+    const json = generateExportJson([makeQuiz({ correctOptionIndex })]);
+    const result = validateImportedJson(json);
+    expect(result.valid).toBe(true);
+    expect(result.data?.quizzes[0].correctOptionIndex).toBe(correctOptionIndex);
+  });
+
+  it.each([-1, 0.5, 3.5, 4])("rejects invalid answer index %s in the second quiz", (correctOptionIndex) => {
+    const json = generateExportJson([makeQuiz(), makeQuiz({ correctOptionIndex })]);
+    expect(validateImportedJson(json)).toEqual({
+      valid: false,
+      error: "クイズ #2: 正解の選択肢が不正です",
+    });
+  });
+
   it("rejects unsupported version", () => {
     const data = { version: "0.5", exportedAt: "2026-01-01T00:00:00Z", quizzes: [] };
     const result = validateImportedJson(JSON.stringify(data));
